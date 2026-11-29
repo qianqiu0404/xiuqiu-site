@@ -787,10 +787,10 @@ test('actions bundle is identical to the pinned supportactions demo export', () 
 
 test('retrieval bundle matches the pinned kbeval export and expanded evaluation', () => {
   const { source, ...data } = retrievalBundle
-  assert.deepEqual(source, { repo: 'kb-retrieval-eval', commit: 'a5f080b' })
+  assert.deepEqual(source, { repo: 'kb-retrieval-eval', commit: '4dd3751' })
   // Digest of the public chunk text from export and the data from eval --expand at that revision.
   assert.equal(createHash('sha256').update(JSON.stringify(data)).digest('hex'),
-    '081dd27b345f33c65db8ec066fd033d5ee9763dd2acaacbe9f9ffbc6e968a13a')
+    '8e80dc3bddd2f9df52182efc511f3ca13e3a3e8149a6c95fc851bb825a6776a1')
 })
 
 test('journey bundle preserves the pinned export and supplies its retrieved policy passages', () => {
@@ -1235,10 +1235,11 @@ function pressDemoKey(root, key) {
     const tabOrder = node => node.tabIndex || Number.MAX_SAFE_INTEGER
     stops.sort((a, b) => tabOrder(a) - tabOrder(b))
     stops[stops.indexOf(focused) + 1]?.focus()
-  } else if (key === 'ArrowDown' && focused.tag === 'select') {
+  } else if (['ArrowDown', 'Home'].includes(key) && focused.tag === 'select') {
     const options = focused.children.filter(child => child.tag === 'option')
-    const next = options[options.findIndex(option => option.value === focused.value) + 1]
-    assert.ok(next, 'Expected another filter option')
+    const index = key === 'Home' ? 0 : options.findIndex(option => option.value === focused.value) + 1
+    const next = options[index]
+    assert.ok(next, 'Expected a filter option for the key')
     changeDemoFilter(focused, 'value', next.value)
   } else {
     assert.equal(key, 'Enter')
@@ -1580,9 +1581,9 @@ test('retrieval renders all matrix values with named tables and scoped headers',
       assert.deepEqual(values.map(cell => cell.textContent), [`${Number((recall * 100).toFixed(2))}%`, mrr.toFixed(5)])
     }
   }
-  const [first, third] = tables.map(table => table.children[2].children[0].children.slice(1))
-  assert.deepEqual([first[0].textContent, third[0].textContent], ['92.5%', '97.5%'])
-  assert.equal(first[1].textContent, third[1].textContent)
+  const [topOne, topThree] = tables.map(table => table.children[2].children[0].children.slice(1))
+  assert.deepEqual([topOne[0].textContent, topThree[0].textContent], ['95%', '97.5%'])
+  assert.equal(topOne[1].textContent, topThree[1].textContent)
   assert.equal(demoExposedText(byId('recommended-setting')), '每 200 字切块，重叠 50 字 · 按关键词打分（BM25），查看前 3 个片段，开启同义词扩展。')
   assert.equal(demoExposedText(byId('recommendation-reason')), retrievalBundle.recommendation.reason)
 })
@@ -1644,33 +1645,47 @@ test('retrieval displays the exported expansion scores for original and held-out
 
 test('retrieval held-out table keeps different scores in the correct expansion columns', async t => {
   const { held_out: heldOut } = retrievalBundle
-  const configName = 'heading/bm25/3/expanded'
-  // The exported held-out scores are identical on and off. Make this pair differ only in the test.
-  const configs = { ...heldOut.configs, [configName]: { ...heldOut.configs[configName], recall: 0.625, mrr: 0.6875 } }
+  // Expansion leaves every exported held-out pair tied. Borrow the neighboring
+  // bigram result so the two BM25 columns differ in both displayed scores.
+  const configs = { ...heldOut.configs, 'heading/bm25/3/expanded': heldOut.configs['heading/bigram/3/expanded'] }
   const byId = await mountDemo(t, retrievalDir, { ...retrievalBundle, held_out: { ...heldOut, configs } })
   const [, threeResults] = byId('held-out-matrix').children
   const [, , body] = threeResults.children
   const [firstRow] = body.children
   const [, off, on] = firstRow.children
-  assert.deepEqual(off.children[0].children.map(score => score.textContent), ['前 3 段找到原句的题目比例 87.5%', '全程排名得分 0.90625'])
-  assert.deepEqual(on.children[0].children.map(score => score.textContent), ['前 3 段找到原句的题目比例 62.5%', '全程排名得分 0.68750'])
+  assert.deepEqual(off.children[0].children.map(score => score.textContent), ['前 3 段找到原句的题目比例 100%', '全程排名得分 0.85417'])
+  assert.deepEqual(on.children[0].children.map(score => score.textContent), ['前 3 段找到原句的题目比例 75%', '全程排名得分 0.79688'])
 })
 
 test('retrieval distinguishes the three Q39 disclosure names by group', async t => {
-  const byId = await mountDemo(t, retrievalDir, retrievalBundle)
-  const { question } = retrievalBundle.questions.find(item => item.id === 'Q39')
+  const bundle = structuredClone(retrievalBundle)
+  // No current question belongs to all three groups. Reverse Q39's exported BM25
+  // results to exercise an improvement and a baseline miss alongside its bigram regression.
+  for (const cutoff of [1, 3, 5]) {
+    const baseline = bundle.configs[`heading/bm25/${cutoff}`].results
+    const expanded = bundle.configs[`heading/bm25/${cutoff}/expanded`].results
+    const original = baseline.Q39
+    baseline.Q39 = expanded.Q39
+    expanded.Q39 = original
+  }
+  const byId = await mountDemo(t, retrievalDir, bundle)
+  const { question } = bundle.questions.find(item => item.id === 'Q39')
   for (const [target, group] of [['failures', '失败题目'], ['improved', '变好的题目'], ['worsened', '变差的题目']]) {
-    const summary = byId(target).children.map(details => details.children[0])
-      .find(node => node.textContent.endsWith(question))
+    const details = byId(target).children.find(node => node.children[0].textContent.endsWith(question))
+    const [summary, body] = details?.children ?? []
     assert.ok(summary, `${group}应包含 Q39 的展开控件`)
     assert.equal(demoDisclosureName(summary, byId), `${group}，第 39 题，${question}`, `${group}的 Q39 读屏名称`)
+    if (target === 'improved') {
+      const [change] = body.children.filter(node => node.className === 'failure')
+      assert.equal(change.children[1].textContent, '关闭扩展时第 2 名，开启后第 1 名。查看前 1、3、5 个片段时受到影响。')
+    }
   }
 })
 
 test('retrieval expansion cases disclose the changed ranks and the displacing chunk by keyboard', async t => {
   const byId = await mountDemo(t, retrievalDir, retrievalBundle)
   for (const [target, group, ids] of [
-    ['improved', '变好的题目', ['Q03', 'Q34', 'Q39']], ['worsened', '变差的题目', ['Q39']],
+    ['improved', '变好的题目', ['Q34']], ['worsened', '变差的题目', ['Q39']],
   ]) {
     const cases = byId(target).children
     assert.deepEqual(cases.map(({ tag, children: [summary] }) => {
@@ -1683,16 +1698,7 @@ test('retrieval expansion cases disclose the changed ranks and the displacing ch
     }))
   }
 
-  for (const [position, id, cutoff, affectedCutoffs] of [[0, 'Q03', 3, '3、5'], [2, 'Q39', 1, '1、3、5']]) {
-    const [, body] = byId('improved').children[position].children
-    const { rank: before } = retrievalBundle.configs[`heading/bm25/${cutoff}`].results[id]
-    const { rank: after } = retrievalBundle.configs[`heading/bm25/${cutoff}/expanded`].results[id]
-    const [change] = body.children.filter(node => node.className === 'failure')
-    assert.equal(change.children[1].textContent,
-      `关闭扩展时第 ${before} 名，开启后第 ${after} 名。查看前 ${affectedCutoffs} 个片段时受到影响。`)
-  }
-
-  const [, q34] = byId('improved').children
+  const [q34] = byId('improved').children
   const [q34Summary, q34Body] = q34.children
   const root = demoAncestors(q34).at(-1)
   q34Summary.focus()
@@ -1715,31 +1721,61 @@ test('retrieval expansion cases disclose the changed ranks and the displacing ch
   pressDemoKey(root, 'Enter')
   assert.ok(visibleDemoElements(regression).includes(body))
   const { question, gold } = retrievalBundle.questions.find(item => item.id === 'Q39')
-  const { rank: before } = retrievalBundle.configs['heading/bigram/1'].results.Q39
-  const { rank: after, top: [{ chunk }] } = retrievalBundle.configs['heading/bigram/1/expanded'].results.Q39
   assert.equal(summary.textContent, `变差的题目，第 39 题，${question}`)
   assert.equal(body.children[1].textContent, gold)
+  const regressions = body.children.filter(node => node.className === 'failure')
+  assert.equal(regressions.length, 2)
+  for (const [index, retriever] of ['bm25', 'bigram'].entries()) {
+    const method = `heading/${retriever}`
+    const { rank: before } = retrievalBundle.configs[`${method}/1`].results.Q39
+    const { rank: after, top: [{ chunk }] } = retrievalBundle.configs[`${method}/1/expanded`].results.Q39
+    const [heading, ranks, , excerpts] = regressions[index].children
+    assert.equal(heading.textContent, retrievalMethods[index][1])
+    assert.equal(ranks.textContent,
+      `关闭扩展时第 ${before} 名，开启后第 ${after} 名。查看前 1、3、5 个片段时受到影响。`)
+    const [[label, fragment]] = excerpts.children.map(item => item.children)
+    const { title_path, start, end, text: original } = retrievalBundle.chunks.heading[chunk]
+    assert.equal(demoExposedText(label), `出处：${title_path.join('，')}。原文第 ${start + 1} 至 ${end} 个字符。`)
+    assert.equal(demoExposedText(fragment), original)
+  }
+})
+
+test('retrieval omits cutoffs that exclude both ranks', async t => {
+  const bundle = structuredClone(retrievalBundle)
+  // Q03 now ranks second with expansion off and on. Move the exported baseline
+  // hit down one place, then use prefixes of that reordered list for each cutoff.
+  const { rank, top } = bundle.configs['heading/bm25/5'].results.Q03
+  const reordered = top.toSpliced(rank - 1, 2, top[rank], top[rank - 1])
+  for (const cutoff of [1, 3, 5]) {
+    const result = bundle.configs[`heading/bm25/${cutoff}`].results.Q03
+    result.rank = rank + 1
+    result.top = reordered.slice(0, cutoff)
+  }
+  const byId = await mountDemo(t, retrievalDir, bundle)
+  const cases = byId('improved').children
+  assert.equal(cases.length, 2)
+  const [q03] = cases
+  const [summary, body] = q03.children
+  const { question } = bundle.questions.find(item => item.id === 'Q03')
+  assert.equal(demoDisclosureName(summary, byId), `变好的题目，第 3 题，${question}`)
   const [change] = body.children.filter(node => node.className === 'failure')
-  assert.equal(change.children[1].textContent,
-    `关闭扩展时第 ${before} 名，开启后第 ${after} 名。查看前 1、3、5 个片段时受到影响。`)
-  const [[label, fragment]] = change.children[3].children.map(item => item.children)
-  const { title_path, start, end, text: original } = retrievalBundle.chunks.heading[chunk]
-  assert.equal(demoExposedText(label), `出处：${title_path.join('，')}。原文第 ${start + 1} 至 ${end} 个字符。`)
-  assert.equal(demoExposedText(fragment), original)
+  assert.equal(change.children[1].textContent, '关闭扩展时第 3 名，开启后第 2 名。查看前 3、5 个片段时受到影响。')
+  assert.ok(!byId('worsened').children.some(node => node.tag === 'details' && node.children[0].textContent.endsWith(question)),
+    '前 1 段在两种设置下都没命中，不应把 Q03 列为变差')
 })
 
 test('retrieval failure filter renders exactly the questions with each chosen reason', async t => {
   const byId = await mountDemo(t, retrievalDir, retrievalBundle)
   const results = byId('failures')
   const control = byId('failure-reason')
-  assert.equal(demoExposedText(byId('result-count')), '全部原因。有 8 道题在至少一种设置下没找到原句。')
+  assert.equal(demoExposedText(byId('result-count')), '全部原因。有 7 道题在至少一种设置下没找到原句。')
   const [heading, description] = byId('failures-title').parentElement.children
     .filter(node => node instanceof DemoElement)
   assert.equal(demoExposedText(heading), '哪些题在部分设置下没找到原句')
   assert.equal(demoExposedText(description), '这里比较关闭同义词扩展的 18 种设置。只要有一种设置没找到完整原句，这道题就会列在这里。同一道题只数一次。')
   const expected = new Map([
-    ['', ['Q03', 'Q05', 'Q06', 'Q07', 'Q10', 'Q26', 'Q34', 'Q39']],
-    ['被相似段落挤掉', ['Q03', 'Q39']],
+    ['', ['Q03', 'Q05', 'Q06', 'Q07', 'Q10', 'Q26', 'Q34']],
+    ['被相似段落挤掉', ['Q03']],
     ['同分，按文件名和块起点排序', ['Q05']],
     ['答案被切断', ['Q06', 'Q07', 'Q10', 'Q26']],
     ['关键词不重合', ['Q34']],
@@ -1769,7 +1805,7 @@ test('retrieval failure filter renders exactly the questions with each chosen re
   pressDemoKey(root, 'ArrowDown')
   assert.equal(control.value, '被相似段落挤掉')
   assert.equal(root.activeElement, control)
-  assert.equal(demoExposedText(byId('result-count')), '被相似段落挤掉。有 2 道题符合这个原因。')
+  assert.equal(demoExposedText(byId('result-count')), '被相似段落挤掉。有 1 道题符合这个原因。')
   pressDemoKey(root, 'Tab')
   const [summary, body] = results.children[0].children
   const { question, gold } = retrievalBundle.questions.find(item => item.id === 'Q03')
@@ -1839,12 +1875,12 @@ test('retrieval announces loading, success, empty results and fetch errors by th
       }
       const count = byId('result-count')
       if (loaded) {
-        assert.equal(demoExposedText(count), '全部原因。有 8 道题在至少一种设置下没找到原句。')
+        assert.equal(demoExposedText(count), '全部原因。有 7 道题在至少一种设置下没找到原句。')
         const control = byId('failure-reason')
         const root = demoAncestors(control).at(-1)
         control.focus()
         pressDemoKey(root, 'ArrowDown')
-        assert.equal(demoExposedText(count), '被相似段落挤掉。有 2 道题符合这个原因。')
+        assert.equal(demoExposedText(count), '被相似段落挤掉。有 1 道题符合这个原因。')
         assert.equal(demoExposedText(status), message)
         assert.equal(root.activeElement, control)
       } else {
@@ -1860,7 +1896,7 @@ test('retrieval still displays the original evaluation if a browser has cached t
   const recommendation = { config: 'heading/bigram/3', reason: '旧版的推荐设置。' }
   const byId = await mountDemo(t, retrievalDir, { source, questions, chunks, configs, recommendation })
   assert.equal(demoExposedText(byId('opening-summary')), '只看前三段，40 道原题找到了 39 道。')
-  assert.equal(byId('result-count').textContent, '全部原因。有 8 道题在至少一种设置下没找到原句。')
+  assert.equal(byId('result-count').textContent, '全部原因。有 7 道题在至少一种设置下没找到原句。')
   assert.equal(byId('matrix').children.length, 3)
   assert.ok(!byId('source').hidden)
   assert.ok(byId('expansion').hidden)
@@ -2178,22 +2214,27 @@ test('demo filters keep the matching open details', async t => {
     assert.deepEqual(alerts.children.filter(node => node.open), [details])
   })
 
-  await t.test('retrieval keeps Q39 open when its position changes', async subtest => {
+  await t.test('retrieval keeps Q07 open when its position changes', async subtest => {
     const byId = await mountDemo(subtest, retrievalDir, retrievalBundle)
     const failures = byId('failures')
-    const q39 = () => failures.children.find(node => node.children[0].textContent.startsWith('失败题目，第 39 题，'))
-    const originalPosition = failures.children.indexOf(q39())
-    openDemoDetails(q39())
+    const q07 = () => failures.children.find(node => node.children[0].textContent.startsWith('失败题目，第 7 题，'))
     const filter = byId('failure-reason')
+    changeDemoFilter(filter, 'value', '答案被切断')
+    const original = q07()
+    assert.ok(original, '答案被切断的筛选结果应包含 Q07')
+    const originalPosition = failures.children.indexOf(original)
+    openDemoDetails(original)
+    const root = demoAncestors(filter).at(-1)
     filter.focus()
-    pressDemoKey(demoAncestors(filter).at(-1), 'ArrowDown')
-    assert.equal(filter.value, '被相似段落挤掉')
-    const details = q39()
-    assert.ok(details, '被相似段落挤掉的筛选结果应包含 Q39')
-    assert.notEqual(failures.children.indexOf(details), originalPosition, 'Q39 在筛选后应换位')
+    pressDemoKey(root, 'Home')
+    assert.equal(filter.value, '')
+    assert.equal(root.activeElement, filter)
+    const details = q07()
+    assert.ok(details, '全部原因的结果应包含 Q07')
+    assert.notEqual(failures.children.indexOf(details), originalPosition, 'Q07 在筛选后应换位')
     const [, body] = details.children
-    assert.ok(visibleDemoElements(details).includes(body), 'Q39 换位后应继续展开')
-    assert.match(demoExposedText(body), /失败原因：被相似段落挤掉/)
+    assert.ok(visibleDemoElements(details).includes(body), 'Q07 换位后应继续展开')
+    assert.match(demoExposedText(body), /失败原因：答案被切断/)
     assert.deepEqual(failures.children.filter(node => node.open), [details])
   })
 })
