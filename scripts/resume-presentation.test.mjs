@@ -563,7 +563,7 @@ async function openCatalogDialog(t, id) {
 for (const [id, href, ...currentFacts] of [
   ['support-answer-check', '/answer-check-demo/index.html', '40 道虚构题，两个规则客服分别通过 10 题和 23 题'],
   ['support-memory', '/memory-demo/index.html', '62 项源码测试'],
-  ['agent-watch', '/watch-demo/index.html', '79 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
+  ['agent-watch', '/watch-demo/index.html', '84 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
   ['support-actions', '/actions-demo/index.html', '63 项源码测试，网页回放 13 个场景'],
   ['kb-retrieval-eval', '/retrieval-demo/index.html', '47 项源码测试', '6 篇文章、40 道原题和 8 道留出题、18 种基础设置'],
   ['support-journey', '/journey-demo/index.html', '9 个离线场景'],
