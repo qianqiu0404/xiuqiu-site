@@ -4,7 +4,7 @@ const chunkingNames = {
   'fixed-200-50': '每 200 字切块，重叠 50 字',
 }
 
-const retrieverNames = { bm25: 'BM25', bigram: '相邻两字匹配' }
+const retrieverNames = { bm25: '按关键词打分（BM25）', bigram: '相邻两字匹配' }
 
 export function methodName(method) {
   const [chunking, retriever] = method.split('/')
@@ -20,6 +20,18 @@ export function evaluationMatrix(configs) {
     tables.get(cutoff).push({ method: `${chunking}/${retriever}`, baseline, expanded: configs[`${key}/expanded`] })
   }
   return tables
+}
+
+export function recommendedResults({ questions, configs }, config) {
+  const [chunking, retriever, cutoff] = config.split('/')
+  const baseline = `${chunking}/${retriever}/${cutoff}`
+  if (!configs[baseline]) return null
+  const countHits = ({ results }) => questions.filter(({ id }) => {
+    const rank = results[id]?.rank
+    return Number.isInteger(rank) && rank <= Number(cutoff)
+  }).length
+  const expanded = configs[`${baseline}/expanded`]
+  return { total: questions.length, before: countHits(configs[baseline]), after: expanded ? countHits(expanded) : null }
 }
 
 export function failedQuestions(bundle) {

@@ -79,7 +79,7 @@
       "按 12 行窗口切片受 B 的影响小得多（16 题对 19 题），因为窗口长短接近。",
       "B = 0 这两组是看过结果以后才加的对照，不是调好的参数；默认仍是 0.75。题目和出处由 Claude 在写检索代码之前标注，22 题太少，不能推到别的题集。",
     ],
-    realBanner: "回放的是已保存的真实对话记录，不是现场运行。这一页的数据来自 Qiu Market 练习盘：价格是真实行情，资金是虚拟的。",
+    realBanner: "交易记录来自使用虚拟资金的练习盘。这里回放 AI 怎样查这些记录、给了什么回答，以及评测怎么打分。",
     realLink: "实战案例：诊断 Qiu Market 练习盘的真实记录",
     realIntro: "使用 2026 年 11 月 23 日练习盘导出的前 60 条命令，资金为虚拟资金，5 道题各跑 3 次。",
     realCheck: "导出时用交易所自己的引擎把这段历史重放了一遍；拿到包以后，这边再独立核对九条事实规则。",
@@ -87,6 +87,7 @@
     realCaveat: "旧规则检查是否按规定格式成功提交结论、原因是否正确，以及引用的事件是否符合题目要求并确实存在。正文里的金额和单位不参与评分。",
     realUnseen: "引用了这次诊断里没有查到过的事件编号",
     realSource: "发现出自 reports/bundle-eval/20261123-deepseek-flash.md，后两条是人读出来的。",
+    realOrderRefundReview: "旧评分规则判为通过。复核发现，撤单实际退回 636.9497 USDT，模型写成了 63694.97 USDT，是实际金额的 100 倍。USDT 是这笔练习交易的计价单位。下面是模型当时的回答。",
     realStory: [
       "做市程序入账，开始在买卖两侧挂单、撤单、换价。",
       "练习账户（用户 2）入账 10,000 USDT 和 0.1 BTC。",
@@ -435,8 +436,9 @@
       if (run.grade.no_hallucination) note += "评分只核对编号存在，所以没有发现。";
     }
     return {
-      title: `${caseID} · 第 ${n} 次`, caseID, run: n, question: item.question,
+      title: `${item.question}第 ${n} 次诊断`, caseID, run: n,
       verdict: { pass: run.pass, label: passLabel(run.pass) }, expected, answer,
+      answerReview: caseID === "real-order-ok" && n === 3 ? TEXT.realOrderRefundReview : "",
       status: { code: run.status, label: label(STATUS_LABEL, run.status), reason: run.reason },
       checks: Object.entries(CHECK_LABEL).map(([key, label]) => ({
         key, label, ok: run.grade[key],

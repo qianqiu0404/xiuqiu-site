@@ -11,7 +11,7 @@
   <main class="page">
     <header class="intro">
       <h1>客服记忆演示</h1>
-      <p>看看客服怎样跨会话记住同一账户的偏好，并在保存前遮盖手机号。</p>
+      <p>顾客上次说过‘只看未发货的’，下次还要再说吗？这里用两个虚构账户演示。账户 A 换一次对话，仍只看到一笔未发货订单。账户 B 问同样的问题，看到的是自己的两笔订单。</p>
       <p class="muted">青柚家电、账户、订单和对话均为虚构，客服按固定规则回复。</p>
       <a class="home-link" href="/">返回作品集首页</a>
     </header>
@@ -25,7 +25,7 @@
     </section>
 
     <section aria-labelledby="consent-title">
-      <h2 id="consent-title">同意开关</h2>
+      <h2 id="consent-title">另一个例子：关闭偏好保存后会怎样</h2>
       <div id="consent"></div>
     </section>
 
@@ -42,10 +42,10 @@
     <section aria-labelledby="verification-title">
       <h2 id="verification-title">怎么验证的</h2>
       <ul>
-        <li>重启程序并换会话后，账户 A 仍只看到未发货订单。账户 B 看到自己的全部订单，偏好为空。</li>
+        <li>第 2 步，账户 A 换一次对话后仍只看到未发货订单。第 3 步，账户 B 看到自己的两笔订单，没有已保存的偏好。</li>
         <li>源码测试另行验证了账户隔离。清除账户 A 的一项或全部偏好后，账户 B 的设置和写入时间照旧。</li>
-        <li>检查写入值、完整数据库和客服回答，确认没有原始手机号。</li>
-        <li>两次导出的 JSON 逐字节一致，且没有本机路径、主机名或用户名。</li>
+        <li>第 6 步里，顾客的话、客服回复和保存的称呼都显示‘手机号已遮盖’。</li>
+        <li>要核查程序重启、完整数据库检查和两次导出比较，请查看页尾的源码和测试。</li>
       </ul>
     </section>
   </main>

@@ -75,7 +75,6 @@ a { color: var(--accent); }
   font-size: clamp(25px, 4vw, 34px);
   letter-spacing: -.02em;
   line-height: 1.25;
-  outline: none;
 }
 .view-heading p { margin-top: 8px; }
 .breadcrumbs {
@@ -269,7 +268,7 @@ thead th { font-weight: 600; }
 }
 .step-toggle {
   margin: 8px 0 0;
-  min-height: 34px;
+  min-height: 44px;
   padding: 4px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r8);
@@ -295,15 +294,16 @@ thead th { font-weight: 600; }
   border-left: 3px solid var(--accent);
   background: var(--accent-soft);
 }
+.real-entry > a { display: inline-flex; align-items: center; min-height: 44px; }
 .real-entry .muted, .client-code { font-size: 12px; }
 .client-code { display: block; margin-top: 4px; color: var(--ink3); }
 .source-note { margin-top: 12px; }
 .real-score-facts { margin-block: 14px; }
 .real-list { margin: 0; padding-left: 1.5em; max-width: 78ch; }
 .real-list li + li { margin-top: 8px; }
-.real-cases th { width: 34%; }
+.real-cases th:first-child { width: 34%; }
 .real-cases td { padding-inline: 4px; }
-.real-cases tr:last-child > * { border-bottom: none; }
+.real-cases tbody tr:last-child > * { border-bottom: none; }
 [data-unseen] { border-left: 3px solid var(--amber-line); }
 
 @media (max-width: 780px) {
@@ -313,10 +313,11 @@ thead th { font-weight: 600; }
 
 @media (max-width: 560px) {
   .real-cases, .real-cases tbody { display: block; }
-  .real-cases tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding-block: 10px; }
-  .real-cases tr + tr { border-top: 1px solid var(--line); }
+  .real-cases thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .real-cases tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding-block: 10px; }
+  .real-cases tbody tr + tr { border-top: 1px solid var(--line); }
   .real-cases th, .real-cases td { border: 0; padding: 0; }
-  .real-cases th { grid-column: 1 / -1; width: auto; }
+  .real-cases th:first-child { grid-column: 1 / -1; width: auto; }
   .real-cases .trial { height: 100%; }
   .topbar-inner { display: grid; gap: 4px; }
   .topbar-inner, .page { padding-inline: 14px; }

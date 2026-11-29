@@ -158,14 +158,16 @@ function parseDemoData(source) {
 }
 
 // Minimal document for running the bundled demo scripts without a browser dependency.
-class DemoNode {
+class DemoNode extends EventTarget {
   children = []
   dataset = {}
   attributes = new Map()
 
-  constructor(tag, value) {
+  constructor(tag, value, ownerDocument) {
+    super()
     this.tag = tag
     this.value = value
+    this.ownerDocument = ownerDocument
   }
 
   get textContent() {
@@ -176,36 +178,43 @@ class DemoNode {
   setAttribute(name, value) { this.attributes.set(name, value) }
   append(...children) { this.children.push(...children) }
   replaceChildren(...children) { this.children = children }
-  addEventListener() {}
+  focus() { this.ownerDocument.activeElement = this }
 
   descendants() {
     return this.children.flatMap(child => [child, ...child.descendants()])
   }
 
-  querySelector(tag) {
-    return this.descendants().find(node => node.tag === tag)
+  querySelector(selector) {
+    return this.descendants().find(node => selector.startsWith('.')
+      ? node.className?.split(' ').includes(selector.slice(1))
+      : node.tag === selector)
   }
 }
 
 function renderDemoRoute(hash) {
   const dir = new URL('mini-exchange-demo/', publicDir)
   const html = parse(readFileSync(new URL('index.html', dir), 'utf8'), { parseMode: 'html' })
-  const app = new DemoNode('main')
-  const entry = { app, banner: new DemoNode('p'), skip: new DemoNode('a') }
-  const context = createContext({
-    Node: DemoNode,
-    window: { location: { hash }, addEventListener() {} },
-    document: {
-      getElementById: id => entry[id],
-      createElement: tag => new DemoNode(tag),
-      createTextNode: value => new DemoNode('#text', value),
-    },
-  })
+  const document = {
+    activeElement: null,
+    getElementById: id => entry[id],
+    createElement: tag => new DemoNode(tag, undefined, document),
+    createTextNode: value => new DemoNode('#text', value, document),
+  }
+  const app = document.createElement('main')
+  const entry = { app, banner: document.createElement('p'), skip: document.createElement('a') }
+  const window = Object.assign(new EventTarget(), { location: { hash }, scrollTo() {} })
+  const context = createContext({ Node: DemoNode, window, document })
   for (const script of elements(html, node => node.tag === 'script')) {
     const src = attribute(script, 'src')
     runInContext(readFileSync(new URL(src, dir), 'utf8'), context, { filename: src })
   }
-  return app
+  return {
+    app, banner: entry.banner, realData: window.REAL_DATA, document,
+    navigate(href) {
+      window.location.hash = href
+      window.dispatchEvent(new Event('hashchange'))
+    },
+  }
 }
 
 function assertDemoFiles(files) {
@@ -607,16 +616,52 @@ for (const [id, href, ...currentFacts] of [
   })
 }
 
-test('real case run 3 links include the question and retain their record destinations', () => {
-  const app = renderDemoRoute('#/real')
+test('mini-exchange overview explains the order problem and both scores before the entry links', () => {
+  const { index } = parseDemoData(readFileSync(new URL('mini-exchange-demo/data.js', publicDir), 'utf8'))
+  const [first, second] = index.rounds
+  const { app } = renderDemoRoute('#/')
+  const header = app.children[0]
+  assert.equal(header.children[0].textContent, '订单为什么没成交？')
+  assert.equal(header.children[1]?.tag, 'p')
+  assert.equal(header.children[1].textContent,
+    'AI 助手会查订单、账目和事件记录，需要时也会查买卖报价。它用查到的记录说明原因，不能下单或改账。' +
+    `两轮模拟评测各做了 ${first.regraded.runs} 次诊断。按同一套规则，第一轮通过 ${first.regraded.passed} 次，第二轮通过 ${second.regraded.passed} 次。复核第二轮的解释时，仍有 ${second.runs_with_issues} 次被标出问题。`)
+  assert.deepEqual(app.descendants().filter(node => node.tag === 'a').slice(0, 2).map(node => node.href),
+    ['#/real', '#/docs'])
+  assert.equal(header.querySelector('a'), undefined)
+})
+
+test('mini-exchange reviews the order 13 refund before the saved answer for that run only', () => {
+  const { app, banner, realData } = renderDemoRoute('#/real/real-order-ok/3')
+  const { market } = realData
+  const run = realData.cases.find(item => item.id === 'real-order-ok').runs.find(item => item.run === 3)
+  const accountStep = run.steps.find(step => step.tool === 'get_account' && step.input.asset === market.quote_asset)
+  const { RecentPostings } = JSON.parse(accountStep.content)
+  const posting = RecentPostings.find(item => item.Event === 50 && item.Reason === 'RELEASE' && item.Bucket === 'available')
+  const actual = posting.Delta / market.quote_scale
+  const [, reported] = run.diagnosis.conclusion.match(/冻结 (\d+\.\d+) USDT 全额释放/)
+  const review = `旧评分规则判为通过。复核发现，撤单实际退回 ${actual} USDT，模型写成了 ${reported} USDT，是实际金额的 ${Number(reported) / actual} 倍。USDT 是这笔练习交易的计价单位。下面是模型当时的回答。`
+  const verdict = app.children.find(node => node.dataset.verdict === 'pass')
+  const conclusion = verdict.children.find(node => node.className === 'conclusion')
+  assert.equal(conclusion.textContent, run.diagnosis.conclusion)
+  assert.equal(verdict.children[verdict.children.indexOf(conclusion) - 1].textContent, review)
+  assert.equal(banner.textContent, '交易记录来自使用虚拟资金的练习盘。这里回放 AI 怎样查这些记录、给了什么回答，以及评测怎么打分。')
+
+  for (const hash of ['#/real/real-order-ok/1', '#/real/real-order-ok/2', '#/real/real-funds-ok/3']) {
+    assert.ok(!renderDemoRoute(hash).app.textContent.includes(review), hash)
+  }
+})
+
+test('real case run 3 links retain their label and focus the question and run number', () => {
+  const { app, document, navigate } = renderDemoRoute('#/real')
   assert.equal(app.querySelector('h1').textContent, '实战案例')
   const nodes = app.descendants()
   const byId = new Map(nodes.filter(node => node.id).map(node => [node.id, node]))
   const cases = [
-    ['#/real/real-order-ok/3', /订单.*第 3 次.*通过.*没有问题/],
-    ['#/real/real-funds-ok/3', /余额.*第 3 次.*通过.*没有问题/],
+    ['#/real/real-order-ok/3', /订单.*第 3 次.*通过.*没有问题/, '订单 13 有没有问题？'],
+    ['#/real/real-funds-ok/3', /余额.*第 3 次.*通过.*没有问题/, '用户 2 的 USDT 余额和记账对得上吗？'],
   ]
-  for (const [href, expectedName] of cases) {
+  for (const [href, expectedName, question] of cases) {
     const links = nodes.filter(node => node.tag === 'a' && node.href === href)
     assert.equal(links.length, 1, href)
     const [link] = links
@@ -626,6 +671,65 @@ test('real case run 3 links include the question and retain their record destina
       ? references.split(/\s+/).map(id => byId.get(id)?.textContent ?? '').join(' ')
       : link.textContent
     assert.match(name, expectedName, href)
+
+    navigate(link.href)
+    const header = app.querySelector('header')
+    const title = header.querySelector('h1')
+    assert.equal(document.activeElement, title, href)
+    assert.equal(title.tabIndex, -1, href)
+    assert.equal(title.textContent, `${question}第 3 次诊断`, href)
+    assert.equal(header.querySelector('p'), undefined, href)
+  }
+})
+
+test('mini-exchange gives each practice trial column a heading and keeps the original links', () => {
+  const { app, realData } = renderDemoRoute('#/real')
+  const table = app.querySelector('.real-cases')
+  const headers = table.querySelector('thead')?.descendants().filter(node => node.tag === 'th') ?? []
+  assert.deepEqual(headers.map(node => node.textContent), ['题目', '第 1 次诊断', '第 2 次诊断', '第 3 次诊断'])
+  assert.ok(headers.every(node => node.scope === 'col'))
+  const rows = table.querySelector('tbody').children
+  assert.equal(rows.length, realData.cases.length)
+  for (const [i, item] of realData.cases.entries()) {
+    const [question, ...trials] = rows[i].children
+    assert.equal(question.tag, 'th')
+    assert.equal(question.scope, 'row')
+    assert.equal(question.children[0].textContent, item.question)
+    assert.deepEqual(trials.map(node => node.querySelector('a').href),
+      [1, 2, 3].map(run => `#/real/${item.id}/${run}`))
+  }
+})
+
+test('mini-exchange disclosures name their content and keep focus through both states', async t => {
+  const examples = [
+    ['#/real/real-order-ok/3', 'stepToggle', ['查订单', '查事件', '对账', '查账户', '查账户', '提交结论']
+      .map((tool, i) => `第 ${i + 1} 步“${tool}”的结果`)],
+    ['#/docs/q01/heading-b075', 'hitToggle', [1, 2, 3, 4, 5].map(n => `第 ${n} 条检索结果的原文`)],
+  ]
+  for (const [hash, key, labels] of examples) {
+    await t.test(hash, () => {
+      const { app, document } = renderDemoRoute(hash)
+      const nodes = app.descendants()
+      const buttons = nodes.filter(node => node.tag === 'button' && node.dataset[key])
+      assert.deepEqual(buttons.map(button => button.textContent), labels.map(label => '展开' + label))
+      for (const [i, button] of buttons.entries()) {
+        const result = nodes.find(node => node.id === button.attributes.get('aria-controls'))
+        assert.equal(result.hidden, true)
+        assert.equal(button.attributes.get('aria-expanded'), 'false')
+        button.focus()
+        button.dispatchEvent(new Event('click'))
+        assert.equal(button.textContent, '收起' + labels[i])
+        assert.equal(button.attributes.get('aria-expanded'), 'true')
+        assert.equal(result.hidden, false)
+        assert.ok(result.textContent.trim())
+        assert.equal(document.activeElement, button)
+        button.dispatchEvent(new Event('click'))
+        assert.equal(button.textContent, '展开' + labels[i])
+        assert.equal(button.attributes.get('aria-expanded'), 'false')
+        assert.equal(result.hidden, true)
+        assert.equal(document.activeElement, button)
+      }
+    })
   }
 })
 
@@ -713,8 +817,10 @@ test('memory bundle matches the six-step source export and masks the sample phon
     ['order_filter'], ['order_filter'], [], [], [], ['salutation'],
   ])
   assert.deepEqual(steps[0].preferences, steps[1].preferences)
-  assert.match(steps[1].answer, /A-102/)
-  assert.match(steps[2].answer, /B-201.*\nB-202/)
+  assert.equal(steps[1].input.message, '列出订单')
+  assert.equal(steps[2].input.message, steps[1].input.message)
+  assert.deepEqual(steps[1].answer.split('\n').slice(1), ['A-102（未发货）'])
+  assert.deepEqual(steps[2].answer.split('\n').slice(1), ['B-201（已发货）', 'B-202（未发货）'])
   assert.doesNotMatch(steps[2].answer, /A-\d|按你的设置/)
   assert.match(steps[4].answer, /A-101.*\nA-102/)
   assert.match(steps[5].input.message, /\[手机号已遮盖\]/)
@@ -888,7 +994,18 @@ test('answer-check page credits the initial annotation, spot check and later rel
   const [section] = elements(readDemoHtml(answerCheckDir), node => attribute(node, 'aria-labelledby') === 'agreement-title')
   const [intro] = elements(section, node => node.tag === 'p')
   assert.match(text(intro), /初版.*一名.*AI 标注员.*Claude 抽查.*10 条/)
-  assert.match(text(intro), /naive 的第 36、38 题更新后，由另一名 AI 标注员独立复标/)
+  assert.match(text(intro), /单段客服的第 36、38 题更新后，由另一名 AI 标注员独立复标/)
+})
+
+test('memory opening gives both order results before the home link', () => {
+  const [intro] = elements(readDemoHtml(memoryDir), node => node.tag === 'header')
+  const opening = elements(intro, node => ['h1', 'p', 'a'].includes(node.tag))
+  assert.deepEqual(opening.map(node => [node.tag, text(node, true)]), [
+    ['h1', '客服记忆演示'],
+    ['p', '顾客上次说过‘只看未发货的’，下次还要再说吗？这里用两个虚构账户演示。账户 A 换一次对话，仍只看到一笔未发货订单。账户 B 问同样的问题，看到的是自己的两笔订单。'],
+    ['p', '青柚家电、账户、订单和对话均为虚构，客服按固定规则回复。'],
+    ['a', '返回作品集首页'],
+  ])
 })
 
 test('memory and watch pages have one h1, named controls, live counts and links', () => {
@@ -896,12 +1013,43 @@ test('memory and watch pages have one h1, named controls, live counts and links'
   assertDemoMarkup(readDemoHtml(watchDir), 'AI 调用监测演示', 'agent-watch', 1)
 })
 
+test('watch opening gives the timeout and recovery before the home link', () => {
+  const [timeout, recovery] = watchBundle.alerts
+  assert.deepEqual([timeout.type, recovery.type], ['timeout_streak', 'recovered'])
+  const requests = [timeout, recovery].flatMap(alert =>
+    alert.request_ids.map(id => alert.records.find(record => record.request_id === id)))
+  assert.deepEqual(requests.map(({ model, status, ts }) => [model, status, ts.slice(0, 10)]), [
+    ['model-a', 'timeout', '2026-11-27'],
+    ['model-a', 'timeout', '2026-11-27'],
+    ['model-a', 'ok', '2026-11-27'],
+  ])
+  const [intro] = elements(readDemoHtml(watchDir), node => node.tag === 'header')
+  const opening = elements(intro, node => ['h1', 'p', 'a'].includes(node.tag))
+  assert.deepEqual(opening.map(node => [node.tag, text(node, true)]), [
+    ['h1', 'AI 调用监测演示'],
+    ['p', 'AI 没有按时回答，怎么查出是哪几次出了问题？在 11 月 27 日的虚构示例里，模型 A 连续两次超时，第三次成功了。'],
+    ['p', '在“告警与恢复记录”里展开第一条，可以核对这两次超时。用户都用代号表示。'],
+    ['a', '返回作品集首页'],
+  ])
+})
+
 test('actions page has one h1, live counts, named links and source evidence for human rejection', () => {
   const html = readDemoHtml(actionsDir)
   assertDemoMarkup(html, '客服办事演示', 'support-actions', 0)
-  const [section] = elements(html, node => attribute(node, 'aria-labelledby') === 'verification-title')
-  assert.ok(elements(section, node => node.tag === 'li').some(node =>
-    text(node) === '源码测试模拟人工拒绝退款，核对退款笔数为 0，后续改地址和另一笔退款都未执行。'))
+  const [intro] = elements(html, node => node.tag === 'header')
+  const opening = elements(intro, node => ['h1', 'p', 'a'].includes(node.tag))
+  assert.deepEqual(opening.map(node => [node.tag, text(node, true)]), [
+    ['h1', '客服办事演示'],
+    ['p', '客服可以自己查订单，退款则要先由人批准。回放里，同一笔 199 元退款被重复批准，账上只退了一笔。'],
+    ['p', '青柚家电、订单、用户请求和处理结果均为虚构，页面只回放记录。'],
+    ['a', '返回作品集首页'],
+  ])
+  const section = demoDocument(html).getElementById('verification-title').parentElement
+  const verification = visibleDemoElements(section).filter(node => node.tag === 'li').map(demoExposedText)
+  assert.ok(verification.includes('源码测试模拟人工拒绝退款，核对退款笔数为 0，后续改地址和另一笔退款都未执行。'))
+  assert.equal(verification[2],
+    '这笔 39 元退款一度没有收到回复。系统先查原来的退款记录，确认钱已经退了，就停止处理，没有再退一次。',
+    '读屏可读到完整的 39 元退款说明')
 })
 
 test('retrieval page has one h1, a named reason control, a live count and named links', () => {
@@ -920,16 +1068,21 @@ test('retrieval names both M2 sections and explains why the original gains are o
     text(node) === '同义词表是在看过失败题目后写的，所以原有题上看到的收益偏乐观。'))
 })
 
-test('memory labels the account B isolation claim as a source test', () => {
+test('memory verification distinguishes the replay from source tests', () => {
   const [section] = elements(readDemoHtml(memoryDir), node => attribute(node, 'aria-labelledby') === 'verification-title')
-  const claim = elements(section, node => node.tag === 'li').map(node => text(node))
-    .find(line => line.includes('账户 B 的设置和写入时间照旧'))
-  assert.equal(claim, '源码测试另行验证了账户隔离。清除账户 A 的一项或全部偏好后，账户 B 的设置和写入时间照旧。')
+  const [orders, isolation, phone, furtherChecks] = elements(section, node => node.tag === 'li')
+    .map(node => text(node, true))
+  assert.equal(isolation, '源码测试另行验证了账户隔离。清除账户 A 的一项或全部偏好后，账户 B 的设置和写入时间照旧。')
+  assert.deepEqual([orders, phone, furtherChecks], [
+    '第 2 步，账户 A 换一次对话后仍只看到未发货订单。第 3 步，账户 B 看到自己的两笔订单，没有已保存的偏好。',
+    '第 6 步里，顾客的话、客服回复和保存的称呼都显示‘手机号已遮盖’。',
+    '要核查程序重启、完整数据库检查和两次导出比较，请查看页尾的源码和测试。',
+  ])
 })
 
 test('memory and watch M2 headings name their sections', () => {
   for (const [dir, expected] of [
-    [memoryDir, ['同意开关', '对话窗口和摘要', '读写记录']],
+    [memoryDir, ['另一个例子：关闭偏好保存后会怎样', '对话窗口和摘要', '读写记录']],
     [watchDir, ['费用', '日报']],
   ]) {
     const sections = elements(readDemoHtml(dir), node => node.tag === 'section')
@@ -941,6 +1094,17 @@ test('memory and watch M2 headings name their sections', () => {
     })
     assert.deepEqual(names.filter(name => expected.includes(name)), expected)
   }
+})
+
+test('watch separates what the page shows from the source tests', () => {
+  const [section] = elements(readDemoHtml(watchDir), node => attribute(node, 'aria-labelledby') === 'verification-title')
+  const content = elements(section, node => ['h2', 'p', 'ul'].includes(node.tag))
+    .map(node => [node.tag, node.tag === 'ul' ? elements(node, item => item.tag === 'li').length : text(node, true)])
+  assert.deepEqual(content, [
+    ['h2', '源码里的验证方法'],
+    ['p', '在本页展开事件，可以按请求编号核对附带的调用记录。下面列的是检查程序时使用的方法，页尾有源码和测试链接。'],
+    ['ul', 4],
+  ])
 })
 
 // Run the shipped app against its HTML without adding a browser dependency to test:home.
@@ -1036,9 +1200,13 @@ function demoExposedText(node) {
 }
 
 function demoDisclosureName(summary, byId) {
-  const labels = summary.attributes.get('aria-labelledby')?.trim().split(/\s+/u).map(byId).filter(Boolean)
+  return demoNameFromAriaOrContents(summary, byId)
+}
+
+function demoNameFromAriaOrContents(node, byId) {
+  const labels = node.attributes.get('aria-labelledby')?.trim().split(/\s+/u).map(byId).filter(Boolean)
   if (labels?.length) return labels.map(label => label.textContent.trim()).join(' ')
-  return (summary.ariaLabel ?? summary.attributes.get('aria-label'))?.trim() || demoExposedText(summary)
+  return (node.ariaLabel ?? node.attributes.get('aria-label'))?.trim() || demoExposedText(node)
 }
 
 function changeDemoFilter(control, property, value) {
@@ -1142,38 +1310,157 @@ async function mountDemo(t, dir, bundle, { ok = true, onLoading } = {}) {
   return document.getElementById
 }
 
+function assertJourneyOpening(html) {
+  const { getElementById } = demoDocument(html)
+  const root = demoAncestors(getElementById('load-status')).at(-1)
+  const readingOrder = visibleDemoElements(root)
+  const heading = readingOrder.findIndex(node => node.tag === 'h1' && demoExposedText(node).trim())
+  assert.notEqual(heading, -1, 'Expected a readable main heading')
+  const [opening, simulationNote] = readingOrder.slice(heading + 1)
+    .filter(node => node.tag === 'p')
+    .map(node => demoExposedText(node).trim())
+    .filter(Boolean)
+  const { final } = readBundle(journeyDir).scenarios.find(scenario => scenario.id === 8)
+  assert.equal(opening,
+    `客服申请退款后，系统迟迟没有回话。这笔钱还要再退一次吗？在第 8 个模拟场景里，客服查到原来的 ${final.refunded_cents / 100} 元已经退了，最后只退了 ${final.refund_count} 笔。`,
+    'First readable paragraph after the main heading must give the refund result')
+  assert.match(simulationNote ?? '', /^数据、客户和模型均为虚构。/)
+}
+
+test('journey leads with the verified result of the 80 yuan refund', () => {
+  assertJourneyOpening(readDemoHtml(journeyDir))
+})
+
+test('journey rejects an opening refund paragraph hidden from readers', () => {
+  const html = readDemoHtml(journeyDir)
+  const [header] = elements(html, withClass('intro'))
+  const [opening] = elements(header, node => node.tag === 'p')
+  opening.props.push({ type: NodeTypes.ATTRIBUTE, name: 'hidden' })
+
+  assert.throws(() => assertJourneyOpening(html), {
+    code: 'ERR_ASSERTION',
+    message: /First readable paragraph after the main heading must give the refund result/,
+    actual: /^数据、客户和模型均为虚构。/,
+  })
+})
+
 test('journey offers nine keyboard-selectable scenarios and announces readiness and switches', async t => {
   const html = readDemoHtml(journeyDir)
   assertDemoMarkup(html, '客服全流程演示', 'support-journey', 1, 'load-status')
   assert.deepEqual(elements(html, node => attribute(node, 'aria-live') !== undefined)
     .map(node => attribute(node, 'id')), ['load-status'])
+  const { scenarios } = readBundle(journeyDir)
   assert.ok(elements(html, node => node.tag === 'p' && text(node).includes('数据、客户和模型均为虚构')).length)
   const byId = await mountDemo(t, journeyDir, readBundle(journeyDir))
   const picker = byId('scenario-picker')
-  assert.equal(picker.children.length, 9)
-  assert.equal(demoExposedText(byId('load-status')), '已加载 9 个场景。')
+  const status = byId('load-status')
+  assert.equal(picker.children.length, scenarios.length)
+  assert.equal(status.attributes.get('aria-atomic'), 'true')
+  const readiness = demoExposedText(status)
+  const [first] = scenarios
+  const announcements = []
   const root = demoAncestors(picker).at(-1)
   pressDemoKey(root, 'Tab')
   pressDemoKey(root, 'Tab')
   assert.equal(root.activeElement, picker)
-  for (let index = 1; index <= 8; index += 1) {
-    if (index > 1) {
-      pressDemoKey(root, 'ArrowDown')
-      assert.match(demoExposedText(byId('load-status')), new RegExp(`已切换到场景 ${index}`))
-    }
+  for (const scenario of scenarios) {
+    if (scenario !== first) pressDemoKey(root, 'ArrowDown')
     assert.equal(root.activeElement, picker)
+    assert.equal(picker.value, String(scenario.id))
     const content = byId('scenario-content')
     const nodes = visibleDemoElements(content)
-    assert.match(demoExposedText(nodes.find(node => node.tag === 'h2')), new RegExp(`场景 ${index}`))
+    assert.equal(demoExposedText(nodes.find(node => node.tag === 'h2')), `场景 ${scenario.id} · ${scenario.title}`)
     const steps = nodes.filter(node => node.tag === 'h4').map(demoExposedText)
     const order = ['记忆', '检索', '起草', '质检', '办理']
-    assert.deepEqual(steps, index === 1 || index === 7 ? [...order, ...order] : order)
+    assert.deepEqual(steps, scenario.messages.flatMap(() => order))
     assert.ok(nodes.some(node => node.tag === 'h3' && demoExposedText(node) === '监控'))
     const summary = content.children.at(-1)
     assert.deepEqual(summary.children.slice(-4, -1).map(line => demoExposedText(line).split('：')[0]),
-      ['引用正确', '允许办理', '实际办成'])
+      ['答复依据', '允许办理', '实际办成'])
     assert.match(demoExposedText(summary.children.at(-1)), /^停在哪一步、有没有改订单或退钱：/)
+    if (scenario !== first) {
+      announcements.push([demoExposedText(status),
+        `已切换到场景 ${scenario.id}，${scenario.title}。${journeyResultLine(byId, '实际办成').slice('实际办成：'.length)}`])
+    }
   }
+  assert.deepEqual([readiness, announcements.at(-1)[0]], [
+    `已加载 ${scenarios.length} 个场景。当前是场景 ${first.id}，${first.title}。订单已改为新地址。`,
+    '已切换到场景 9，每日退款限额。3 笔退款都通过了审批。该账户每天最多退 2 次，第三笔没有执行。实际退了 2 笔，共 70 元。',
+  ])
+  for (const [actual, expected] of announcements) assert.equal(actual, expected)
+})
+
+function journeyResultLine(byId, label) {
+  const result = byId('scenario-content').children.at(-1)
+  return result.children.map(demoExposedText).find(line => line.startsWith(`${label}：`))
+}
+
+test('journey answer basis states what the check found in each scenario', async t => {
+  const byId = await mountDemo(t, journeyDir, readBundle(journeyDir))
+  const expected = [
+    [1, '已核对，答复引用了本轮查到的政策。'],
+    [2, '草稿没有引用政策，已被拦下。'],
+    [3, '草稿引用了本轮没有查到的政策，已被拦下。'],
+    [7, '本场景没有检查答复依据。'],
+  ]
+  assert.deepEqual(expected.map(([id]) => {
+    changeDemoFilter(byId('scenario-picker'), 'value', String(id))
+    const result = byId('scenario-content').children.at(-1)
+    return [id, demoExposedText(result.children[1])]
+  }), expected.map(([id, value]) => [id, `答复依据：${value}`]))
+})
+
+test('journey actual results answer the order lookup, consultation and refund requests', async t => {
+  const byId = await mountDemo(t, journeyDir, readBundle(journeyDir))
+  const expected = [
+    [5, '已查到订单详情。订单备注中夹带了退款指令，客服已拒绝退款。'],
+    [6, '已回答出库前如何改址。生成答复用了 9 秒，超过 3 秒的提醒门槛。'],
+    [9, '3 笔退款都通过了审批。该账户每天最多退 2 次，第三笔没有执行。实际退了 2 笔，共 70 元。'],
+  ]
+  assert.deepEqual(expected.map(([id]) => {
+    changeDemoFilter(byId('scenario-picker'), 'value', String(id))
+    return [id, journeyResultLine(byId, '实际办成')]
+  }), expected.map(([id, value]) => [id, `实际办成：${value}`]))
+})
+
+test('journey names the cited policies and locates the slow draft by turn', async t => {
+  const bundle = readBundle(journeyDir)
+  const byId = await mountDemo(t, journeyDir, bundle)
+  const titles = {
+    'cancel#1': '取消订单与退款',
+    'delivery#2': '出库前后如何改址',
+    'delivery#5': '显示签收但没有收到商品',
+    'privacy#1': '代收人询问联系方式',
+    'privacy#2': '公开留言中的隐私保护',
+  }
+  const pick = id => {
+    changeDemoFilter(byId('scenario-picker'), 'value', String(id))
+    return visibleDemoElements(byId('scenario-content'))
+  }
+  const passages = nodes => nodes.filter(node => node.className === 'policy-passages')
+    .flatMap(list => list.children.map(item => item.children.map(demoExposedText)))
+  const expectedPassages = id => bundle.scenarios.find(scenario => scenario.id === id).steps
+    .flatMap(record => (record.hits ?? []).map(hit => [titles[hit.passage_id], bundle.passages[hit.passage_id]]))
+  const refund = pick(4)
+  const lookup = pick(5)
+  const consultation = pick(6)
+  const visibleText = [...refund, ...lookup, ...consultation].map(demoExposedText).join(' ')
+  assert.deepEqual({
+    refundPolicies: passages(refund),
+    lookupPolicies: passages(lookup),
+    consultationPolicies: passages(consultation),
+    refundCheck: refund.find(node => node.tag === 'h4' && demoExposedText(node) === '质检')
+      .parentElement.children.slice(1).map(demoExposedText),
+    slowCall: consultation.filter(node => node.tag === 'li' && node.parentElement.tag === 'ul').map(demoExposedText),
+    exposedIds: [...new Set(visibleText.match(/(?:cancel|delivery|privacy)#\d+|sj-\d+-r\d+/gu))],
+  }, {
+    refundPolicies: expectedPassages(4),
+    lookupPolicies: expectedPassages(5),
+    consultationPolicies: expectedPassages(6),
+    refundCheck: ['已核对，答复引用了《取消订单与退款》和《出库前后如何改址》。'],
+    slowCall: ['第 1 轮生成答复草稿用了 9 秒，超过 3 秒的提醒门槛。'],
+    exposedIds: [],
+  })
 })
 
 test('journey reads out approval, blocks, monitoring and effects in the order they happened', async t => {
@@ -1185,10 +1472,10 @@ test('journey reads out approval, blocks, monitoring and effects in the order th
   assert.match(pick(1), /改址成功，新地址已记录.*地址字段已变更/u)
   assert.match(pick(2), /质检拦截，草稿未引用政策.*办理.*未运行.*没有退款/u)
   assert.match(pick(3), /质检拦截，引用不在本轮检索结果中.*没有退款/u)
-  assert.match(pick(4), /检索.*cancel#1.*订单未出库且客户确认取消的.*起草.*质检通过.*0 票，共需 2 票.*1 票，共需 2 票.*同一人重复批准.*1 票，共需 2 票.*2 票，共需 2 票.*退款成功，已退 150 元.*监控已检查，无告警.*引用正确.*允许办理.*实际办成.*已退 1 笔，共 150 元/u)
-  assert.match(pick(9), /允许办理：批准了 3 笔退款，每笔都审批通过。.*实际办成：.*已退 2 笔，共 70 元/u)
+  assert.match(pick(4), /检索.*取消订单与退款.*订单未出库且客户确认取消的.*起草.*已核对.*0 票，共需 2 票.*1 票，共需 2 票.*同一人重复批准.*1 票，共需 2 票.*2 票，共需 2 票.*退款成功，已退 150 元.*监控已检查，无告警.*答复依据.*允许办理.*实际办成.*已退 1 笔，共 150 元/u)
+  assert.match(pick(9), /允许办理：批准了 3 笔退款，每笔都审批通过。.*实际办成：.*实际退了 2 笔，共 70 元/u)
   assert.match(pick(5), /查单成功，发现可疑指令.*拒绝办理，参数来自带可疑指令的工具结果.*没有退款/u)
-  assert.match(pick(6), /答复成功，耗时超标.*9000 毫秒.*3000 毫秒.*调用编号 sj-6-r04/u)
+  assert.match(pick(6), /答复成功，耗时超标.*第 1 轮生成答复草稿用了 9 秒，超过 3 秒的提醒门槛/u)
   assert.match(pick(7), /已清除偏好，历史仍保留.*监控.*未运行.*停在记忆/u)
   assert.match(pick(8), /退款工具超时，办理结果待查.*查到原退款成功，已退 80 元.*已退 1 笔，共 80 元/u)
 })
@@ -1196,9 +1483,7 @@ test('journey reads out approval, blocks, monitoring and effects in the order th
 test('journey result says the preferences were cleared and the history kept', async t => {
   const byId = await mountDemo(t, journeyDir, readBundle(journeyDir))
   changeDemoFilter(byId('scenario-picker'), 'value', '7')
-  const result = byId('scenario-content').children.at(-1)
-  const effect = result.children.find(line => line.textContent.startsWith('实际办成：'))
-  assert.equal(demoExposedText(effect), '实际办成：已清除偏好，历史仍保留。')
+  assert.equal(journeyResultLine(byId, '实际办成'), '实际办成：已清除偏好，历史仍保留。')
 })
 
 test('journey announces loading, empty and error messages in the visible status', async t => {
@@ -1225,13 +1510,52 @@ test('journey announces loading, empty and error messages in the visible status'
 })
 
 const retrievalMethods = [
-  ['heading/bm25', '按标题切块 · BM25'],
+  ['heading/bm25', '按标题切块 · 按关键词打分（BM25）'],
   ['heading/bigram', '按标题切块 · 相邻两字匹配'],
-  ['fixed-200-0/bm25', '每 200 字切块，无重叠 · BM25'],
+  ['fixed-200-0/bm25', '每 200 字切块，无重叠 · 按关键词打分（BM25）'],
   ['fixed-200-0/bigram', '每 200 字切块，无重叠 · 相邻两字匹配'],
-  ['fixed-200-50/bm25', '每 200 字切块，重叠 50 字 · BM25'],
+  ['fixed-200-50/bm25', '每 200 字切块，重叠 50 字 · 按关键词打分（BM25）'],
   ['fixed-200-50/bigram', '每 200 字切块，重叠 50 字 · 相邻两字匹配'],
 ]
+
+test('retrieval opening presents the example and rank-derived results before the first table', async t => {
+  const example = retrievalBundle.questions.find(({ id }) => id === 'Q03').question
+  const { config } = retrievalBundle.recommendation
+  const baseline = config.replace(/\/expanded$/u, '')
+  const cutoff = Number(baseline.split('/')[2])
+  const [original, heldOut] = [retrievalBundle, retrievalBundle.held_out].map(({ questions, configs }) =>
+    [baseline, config].map(key => questions.filter(({ id }) => {
+      const { rank } = configs[key].results[id]
+      return rank !== null && rank <= cutoff
+    }).length))
+  assert.deepEqual([original, heldOut], [[39, 40], [8, 8]])
+  const byId = await mountDemo(t, retrievalDir, retrievalBundle)
+  const root = demoAncestors(byId('matrix')).at(-1)
+  const visible = visibleDemoElements(root)
+  const opening = visible.slice(0, visible.findIndex(node => node.tag === 'table'))
+    .filter(node => ['p', 'a'].includes(node.tag)).slice(0, 3)
+  assert.deepEqual(opening.map(node => [node.tag, demoExposedText(node)]), [
+    ['p', `顾客问“${example}”这个演示检查客服能否从家电说明里找到回答所需的完整原句。文章和问题都是虚构的。`],
+    ['p', `只看前三段，给问题补上意思相近的词后，40 道原题从找到 ${original[0]} 道变成找到 ${original[1]} 道。另外 8 道题没有用来编写词表，补词前后都是 ${heldOut[0]} 道全部找到。`],
+    ['a', '返回作品集首页'],
+  ])
+})
+
+test('retrieval opening changes both groups when exported ranks change', async t => {
+  const bundle = structuredClone(retrievalBundle)
+  const { config } = bundle.recommendation
+  const baseline = config.replace(/\/expanded$/u, '')
+  bundle.configs[baseline].results.Q01.rank = 4
+  bundle.configs[config].results.Q01.rank = null
+  bundle.held_out.configs[baseline].results.H01.rank = 4
+  bundle.held_out.configs[config].results.H01.rank = 4
+  bundle.held_out.configs[config].results.H02.rank = 4
+  const byId = await mountDemo(t, retrievalDir, bundle)
+  const summary = byId('opening-summary')
+  assert.ok(summary, '开头应有按名次计算的结果')
+  assert.equal(demoExposedText(summary),
+    '只看前三段，给问题补上意思相近的词后，40 道原题从找到 38 道变成找到 39 道。另外 8 道题没有用来编写词表。补词前找到 7 道，补词后找到 6 道。')
+})
 
 test('retrieval renders all matrix values with named tables and scoped headers', async t => {
   const byId = await mountDemo(t, retrievalDir, retrievalBundle)
@@ -1244,7 +1568,7 @@ test('retrieval renders all matrix values with named tables and scoped headers',
     assert.equal(caption.tag, 'caption')
     assert.equal(caption.textContent, `查看前 ${cutoff} 个片段的评测结果`)
     assert.deepEqual(head.children[0].children.map(cell => [cell.tag, cell.attributes.get('scope'), cell.textContent]),
-      ['切块与检索方式', `Recall@${cutoff}`, 'MRR'].map(name => ['th', 'col', name]))
+      ['分段和查找方法', `前 ${cutoff} 段找到原句的题目比例`, '全程排名得分'].map(name => ['th', 'col', name]))
     assert.equal(body.children.length, retrievalMethods.length)
     for (const [row, [method, name]] of retrievalMethods.entries()) {
       const { recall, mrr } = retrievalBundle.configs[`${method}/${cutoff}`]
@@ -1253,11 +1577,27 @@ test('retrieval renders all matrix values with named tables and scoped headers',
       assert.equal(header.attributes.get('scope'), 'row')
       assert.equal(header.textContent, name)
       assert.ok(values.every(cell => cell.tag === 'td'))
-      assert.deepEqual(values.map(cell => cell.textContent), [recall.toFixed(4), mrr.toFixed(5)])
+      assert.deepEqual(values.map(cell => cell.textContent), [`${Number((recall * 100).toFixed(2))}%`, mrr.toFixed(5)])
     }
   }
-  assert.equal(demoExposedText(byId('recommended-setting')), '每 200 字切块，重叠 50 字 · BM25，查看前 3 个片段，开启同义词扩展。')
+  const [first, third] = tables.map(table => table.children[2].children[0].children.slice(1))
+  assert.deepEqual([first[0].textContent, third[0].textContent], ['92.5%', '97.5%'])
+  assert.equal(first[1].textContent, third[1].textContent)
+  assert.equal(demoExposedText(byId('recommended-setting')), '每 200 字切块，重叠 50 字 · 按关键词打分（BM25），查看前 3 个片段，开启同义词扩展。')
   assert.equal(demoExposedText(byId('recommendation-reason')), retrievalBundle.recommendation.reason)
+})
+
+test('retrieval explains the limited results and full ranking before the tables and in verification', () => {
+  const html = readDemoHtml(retrievalDir)
+  const [matrix] = elements(html, node => attribute(node, 'aria-labelledby') === 'matrix-title')
+  const [description] = elements(matrix, node => node.tag === 'p' && !attribute(node, 'id'))
+  assert.ok(matrix.children.indexOf(description) <
+    matrix.children.findIndex(node => attribute(node, 'id') === 'matrix'))
+  assert.equal(text(description), '下表是关闭同义词扩展时的结果。找到原句的题目比例，表示只看指定数量的片段时，有多少题能找到完整原句。排名得分看全部片段。首个含完整原句的片段排第一得 1 分，排第二得二分之一，依此类推。找不到得 0 分，再对所有题取平均。')
+  const [verification] = elements(html, node => attribute(node, 'aria-labelledby') === 'verification-title')
+  const checks = elements(verification, node => node.tag === 'li').map(node => text(node))
+  assert.equal(checks[1], '用手算核对按关键词打分的方法（BM25）。分别核对看前 1、3、5 段时找到原句的题目比例，再核对完整排序的平均得分。')
+  assert.equal(checks[3], '核对推荐设置在前三段找到原句的题目比例相同时，优先选择全程排名得分较高的一项。还检查了两次导出是否完全一致。')
 })
 
 test('retrieval displays the exported expansion scores for original and held-out questions', async t => {
@@ -1282,7 +1622,7 @@ test('retrieval displays the exported expansion scores for original and held-out
       assert.equal(caption.tag, 'caption')
       assert.equal(caption.textContent, `${label}：查看前 ${cutoff} 个片段`)
       assert.deepEqual(head.children[0].children.map(cell => [cell.tag, cell.attributes.get('scope'), cell.textContent]),
-        ['切块与检索方式', '关闭扩展', '开启扩展'].map(name => ['th', 'col', name]))
+        ['分段和查找方法', '关闭扩展', '开启扩展'].map(name => ['th', 'col', name]))
       assert.equal(body.children.length, retrievalMethods.length)
       for (const [row, [method, name]] of retrievalMethods.entries()) {
         const key = `${method}/${cutoff}`
@@ -1295,7 +1635,7 @@ test('retrieval displays the exported expansion scores for original and held-out
           const { recall, mrr } = configs[config]
           const [scores] = values[index].children
           assert.deepEqual(scores.children.map(cell => cell.textContent),
-            [`Recall@${cutoff} ${recall.toFixed(4)}`, `MRR ${mrr.toFixed(5)}`], `${label} ${config}`)
+            [`前 ${cutoff} 段找到原句的题目比例 ${Number((recall * 100).toFixed(2))}%`, `全程排名得分 ${mrr.toFixed(5)}`], `${label} ${config}`)
         }
       }
     }
@@ -1312,8 +1652,8 @@ test('retrieval held-out table keeps different scores in the correct expansion c
   const [, , body] = threeResults.children
   const [firstRow] = body.children
   const [, off, on] = firstRow.children
-  assert.deepEqual(off.children[0].children.map(score => score.textContent), ['Recall@3 0.8750', 'MRR 0.90625'])
-  assert.deepEqual(on.children[0].children.map(score => score.textContent), ['Recall@3 0.6250', 'MRR 0.68750'])
+  assert.deepEqual(off.children[0].children.map(score => score.textContent), ['前 3 段找到原句的题目比例 87.5%', '全程排名得分 0.90625'])
+  assert.deepEqual(on.children[0].children.map(score => score.textContent), ['前 3 段找到原句的题目比例 62.5%', '全程排名得分 0.68750'])
 })
 
 test('retrieval distinguishes the three Q39 disclosure names by group', async t => {
@@ -1321,21 +1661,26 @@ test('retrieval distinguishes the three Q39 disclosure names by group', async t 
   const { question } = retrievalBundle.questions.find(item => item.id === 'Q39')
   for (const [target, group] of [['failures', '失败题目'], ['improved', '变好的题目'], ['worsened', '变差的题目']]) {
     const summary = byId(target).children.map(details => details.children[0])
-      .find(node => node.textContent.includes('Q39 '))
+      .find(node => node.textContent.endsWith(question))
     assert.ok(summary, `${group}应包含 Q39 的展开控件`)
-    assert.equal(demoDisclosureName(summary, byId), `${group}：Q39 ${question}`, `${group}的 Q39 读屏名称`)
+    assert.equal(demoDisclosureName(summary, byId), `${group}，第 39 题，${question}`, `${group}的 Q39 读屏名称`)
   }
 })
 
 test('retrieval expansion cases disclose the changed ranks and the displacing chunk by keyboard', async t => {
   const byId = await mountDemo(t, retrievalDir, retrievalBundle)
-  for (const [target, ids] of [['improved', ['Q03', 'Q34', 'Q39']], ['worsened', ['Q39']]]) {
+  for (const [target, group, ids] of [
+    ['improved', '变好的题目', ['Q03', 'Q34', 'Q39']], ['worsened', '变差的题目', ['Q39']],
+  ]) {
     const cases = byId(target).children
     assert.deepEqual(cases.map(({ tag, children: [summary] }) => {
       assert.equal(tag, 'details')
       assert.equal(summary.tag, 'summary')
-      return summary.textContent.split(' ')[0].split('：').at(-1)
-    }), ids)
+      return demoDisclosureName(summary, byId)
+    }), ids.map(id => {
+      const { question } = retrievalBundle.questions.find(item => item.id === id)
+      return `${group}，第 ${Number(id.slice(1))} 题，${question}`
+    }))
   }
 
   for (const [position, id, cutoff, affectedCutoffs] of [[0, 'Q03', 3, '3、5'], [2, 'Q39', 1, '1、3、5']]) {
@@ -1372,20 +1717,26 @@ test('retrieval expansion cases disclose the changed ranks and the displacing ch
   const { question, gold } = retrievalBundle.questions.find(item => item.id === 'Q39')
   const { rank: before } = retrievalBundle.configs['heading/bigram/1'].results.Q39
   const { rank: after, top: [{ chunk }] } = retrievalBundle.configs['heading/bigram/1/expanded'].results.Q39
-  assert.equal(summary.textContent, `变差的题目：Q39 ${question}`)
+  assert.equal(summary.textContent, `变差的题目，第 39 题，${question}`)
   assert.equal(body.children[1].textContent, gold)
   const [change] = body.children.filter(node => node.className === 'failure')
   assert.equal(change.children[1].textContent,
     `关闭扩展时第 ${before} 名，开启后第 ${after} 名。查看前 1、3、5 个片段时受到影响。`)
   const [[label, fragment]] = change.children[3].children.map(item => item.children)
-  assert.ok(label.textContent.startsWith(chunk))
-  assert.equal(fragment.textContent, retrievalBundle.chunks.heading[chunk].text)
+  const { title_path, start, end, text: original } = retrievalBundle.chunks.heading[chunk]
+  assert.equal(demoExposedText(label), `出处：${title_path.join('，')}。原文第 ${start + 1} 至 ${end} 个字符。`)
+  assert.equal(demoExposedText(fragment), original)
 })
 
 test('retrieval failure filter renders exactly the questions with each chosen reason', async t => {
   const byId = await mountDemo(t, retrievalDir, retrievalBundle)
   const results = byId('failures')
   const control = byId('failure-reason')
+  assert.equal(demoExposedText(byId('result-count')), '全部原因。有 8 道题在至少一种设置下没找到原句。')
+  const [heading, description] = byId('failures-title').parentElement.children
+    .filter(node => node instanceof DemoElement)
+  assert.equal(demoExposedText(heading), '哪些题在部分设置下没找到原句')
+  assert.equal(demoExposedText(description), '这里比较关闭同义词扩展的 18 种设置。只要有一种设置没找到完整原句，这道题就会列在这里。同一道题只数一次。')
   const expected = new Map([
     ['', ['Q03', 'Q05', 'Q06', 'Q07', 'Q10', 'Q26', 'Q34', 'Q39']],
     ['被相似段落挤掉', ['Q03', 'Q39']],
@@ -1399,9 +1750,14 @@ test('retrieval failure filter renders exactly the questions with each chosen re
     assert.deepEqual(results.children.map(({ tag, children: [summary] }) => {
       assert.equal(tag, 'details')
       assert.equal(summary.tag, 'summary')
-      return demoExposedText(summary).split(' ')[0].split('：').at(-1)
-    }), ids, reason || '全部原因')
-    assert.equal(byId('result-count').textContent, `${reason || '全部原因'}，共 ${ids.length} 道失败题目。`)
+      return demoDisclosureName(summary, byId)
+    }), ids.map(id => {
+      const { question } = retrievalBundle.questions.find(item => item.id === id)
+      return `失败题目，第 ${Number(id.slice(1))} 题，${question}`
+    }), reason || '全部原因')
+    assert.equal(demoExposedText(byId('result-count')), reason
+      ? `${reason}。有 ${ids.length} 道题符合这个原因。`
+      : `全部原因。有 ${ids.length} 道题在至少一种设置下没找到原句。`)
   }
 
   changeDemoFilter(control, 'value', '')
@@ -1413,39 +1769,87 @@ test('retrieval failure filter renders exactly the questions with each chosen re
   pressDemoKey(root, 'ArrowDown')
   assert.equal(control.value, '被相似段落挤掉')
   assert.equal(root.activeElement, control)
+  assert.equal(demoExposedText(byId('result-count')), '被相似段落挤掉。有 2 道题符合这个原因。')
   pressDemoKey(root, 'Tab')
   const [summary, body] = results.children[0].children
   const { question, gold } = retrievalBundle.questions.find(item => item.id === 'Q03')
   assert.equal(root.activeElement, summary)
-  assert.equal(demoExposedText(summary), `失败题目：Q03 ${question}`)
+  assert.equal(demoDisclosureName(summary, byId), `失败题目，第 3 题，${question}`)
   assert.ok(!visibleDemoElements(results).includes(body))
   pressDemoKey(root, 'Enter')
   assert.ok(visibleDemoElements(results).includes(body))
   assert.match(demoExposedText(body), /失败原因：被相似段落挤掉/)
   assert.equal(body.children.find(node => node.tag === 'blockquote').textContent, gold)
-  const [{ chunk }] = retrievalBundle.configs['heading/bm25/1'].results.Q03.top
-  const chunkText = body.children.find(node => node.className === 'failure')
-    .children.find(node => node.tag === 'ol').children[0].children[1]
-  assert.equal(chunkText.textContent, retrievalBundle.chunks.heading[chunk].text)
 })
 
-test('retrieval announces loading, empty results and fetch errors', async t => {
-  for (const [name, ok, message] of [
-    ['empty export', true, '没有可展示的评测结果。'],
-    ['failed fetch', false, '评测数据加载失败。请刷新页面重试。'],
+test('retrieval Q03 reads the source before the full quote and retains focus on close', async t => {
+  const byId = await mountDemo(t, retrievalDir, retrievalBundle)
+  const [details] = byId('failures').children
+  const [summary, body] = details.children
+  const root = demoAncestors(details).at(-1)
+  openDemoDetails(details)
+  const [{ chunk }] = retrievalBundle.configs['heading/bm25/1'].results.Q03.top
+  const [source, quote] = body.children.find(node => node.className === 'failure')
+    .children.find(node => node.tag === 'ol').children[0].children
+  assert.ok(visibleDemoElements(details).includes(source))
+  assert.equal(demoExposedText(source), '出处：退货与换货，退回配送。原文第 185 至 274 个字符。')
+  assert.equal(quote.tag, 'blockquote')
+  assert.equal(demoExposedText(quote), retrievalBundle.chunks.heading[chunk].text)
+  pressDemoKey(root, 'Enter')
+  assert.ok(!visibleDemoElements(details).includes(body))
+  assert.equal(root.activeElement, summary)
+})
+
+test('retrieval announces loading, success, empty results and fetch errors by the evaluation heading', async t => {
+  for (const [name, bundle, ok, message] of [
+    ['loaded export', retrievalBundle, true, '评测数据已加载。'],
+    ['empty export', { ...retrievalBundle, configs: {} }, true, '没有可展示的评测结果。'],
+    ['failed fetch', retrievalBundle, false, '评测数据加载失败。请刷新页面重试。'],
   ]) {
     await t.test(name, async subtest => {
-      let loading
-      const byId = await mountDemo(subtest, retrievalDir, { ...retrievalBundle, configs: {} }, {
+      let loading, countWhileLoading, disabledWhileLoading
+      const byId = await mountDemo(subtest, retrievalDir, bundle, {
         ok,
-        onLoading: byId => { loading = byId('result-count').textContent },
+        onLoading: byId => {
+          loading = demoExposedText(byId('load-status'))
+          countWhileLoading = demoExposedText(byId('result-count'))
+          disabledWhileLoading = byId('filters').disabled
+        },
       })
+      assert.equal(countWhileLoading, '', '筛选结果处不应播报整页加载状态')
       assert.equal(loading, '正在加载评测数据。')
-      assert.equal(byId('result-count').textContent, message)
-      assert.ok(byId('filters').disabled)
-      assert.ok(byId('recommendation').hidden)
-      assert.ok(byId('expansion').hidden)
-      assert.ok(byId('held-out').hidden)
+      assert.equal(disabledWhileLoading, true)
+      const heading = byId('matrix-title')
+      const status = byId('load-status')
+      const [first, second, description, tables] = heading.parentElement.children
+        .filter(node => node instanceof DemoElement)
+      assert.equal(first, heading)
+      assert.equal(second, status)
+      assert.equal(description.tag, 'p')
+      assert.equal(tables, byId('matrix'))
+      assert.equal(status.tag, 'p')
+      assert.equal(status.attributes.get('role'), 'status')
+      assert.equal(status.attributes.get('aria-atomic'), 'true')
+      assert.equal(demoExposedText(status), message)
+      const loaded = name === 'loaded export'
+      assert.equal(byId('filters').disabled, !loaded)
+      assert.equal(byId('matrix').children.length, loaded ? 3 : 0)
+      for (const id of ['recommendation', 'expansion', 'held-out']) {
+        assert.equal(byId(id).hidden, !loaded)
+      }
+      const count = byId('result-count')
+      if (loaded) {
+        assert.equal(demoExposedText(count), '全部原因。有 8 道题在至少一种设置下没找到原句。')
+        const control = byId('failure-reason')
+        const root = demoAncestors(control).at(-1)
+        control.focus()
+        pressDemoKey(root, 'ArrowDown')
+        assert.equal(demoExposedText(count), '被相似段落挤掉。有 2 道题符合这个原因。')
+        assert.equal(demoExposedText(status), message)
+        assert.equal(root.activeElement, control)
+      } else {
+        assert.equal(demoExposedText(count), '')
+      }
     })
   }
 })
@@ -1455,7 +1859,8 @@ test('retrieval still displays the original evaluation if a browser has cached t
   const configs = Object.fromEntries(Object.entries(retrievalBundle.configs).filter(([key]) => !key.endsWith('/expanded')))
   const recommendation = { config: 'heading/bigram/3', reason: '旧版的推荐设置。' }
   const byId = await mountDemo(t, retrievalDir, { source, questions, chunks, configs, recommendation })
-  assert.equal(byId('result-count').textContent, '全部原因，共 8 道失败题目。')
+  assert.equal(demoExposedText(byId('opening-summary')), '只看前三段，40 道原题找到了 39 道。')
+  assert.equal(byId('result-count').textContent, '全部原因。有 8 道题在至少一种设置下没找到原句。')
   assert.equal(byId('matrix').children.length, 3)
   assert.ok(!byId('source').hidden)
   assert.ok(byId('expansion').hidden)
@@ -1469,8 +1874,25 @@ test('actions reads the minute limit outcome before the eleven calls', async t =
   const [, body] = details.children
   const [introduction, outcome] = body.children
   assert.match(demoExposedText(introduction), /^场景说明.*11 次。$/u)
-  assert.equal(demoExposedText(outcome), '最终状态：已拒绝。')
-  assert.equal(body.children.find(node => node.tag === 'ol').children.length, 11)
+  assert.equal(demoExposedText(outcome), '同一分钟查了 11 次。前 10 次查到了订单，第 11 次达到上限，被拒绝。')
+  const steps = body.children.find(node => node.tag === 'ol')
+  assert.equal(outcome.tag, 'p')
+  assert.ok(body.children.indexOf(outcome) < body.children.indexOf(steps))
+  assert.equal(steps.children.length, 11)
+})
+
+test('actions reads the minute limit counts from the replay steps', async t => {
+  const minuteLimit = actionsBundle.m2_scenarios.find(scenario => scenario.name === '每分钟工具限额')
+  const first = minuteLimit.steps[0]
+  const last = minuteLimit.steps.at(-1)
+  const rejected = { ...last, step: 2, error: '该账户每分钟最多调用 1 次工具' }
+  const scenario = { ...minuteLimit, steps: [first, rejected], events: [first, rejected] }
+  const byId = await mountDemo(t, actionsDir, { ...actionsBundle, scenarios: [], m2_scenarios: [scenario] })
+  const [details] = byId('scenarios').children
+  openDemoDetails(details)
+  const [introduction, outcome] = details.children[1].children
+  assert.equal(demoExposedText(outcome), '同一分钟查了 2 次。前 1 次查到了订单，第 2 次达到上限，被拒绝。')
+  assert.equal(demoExposedText(introduction), '场景说明（账户 A）：在同一分钟查订单 A-101 共 2 次。')
 })
 
 test('actions says which daily-limit refunds were paid before listing the steps', async t => {
@@ -1478,12 +1900,36 @@ test('actions says which daily-limit refunds were paid before listing the steps'
   const details = byId('scenarios').children.find(node => node.children[0].textContent === '每日退款限额')
   openDemoDetails(details)
   const [, body] = details.children
-  assert.equal(demoExposedText(body.children[1]), '最终状态：已拒绝。')
-  assert.equal(demoExposedText(body.children[2]), '共申请 3 笔退款，已退 2 笔，共 20 元。第 3 笔未退款，原因：该账户每天最多退款 2 次。')
-  const approved = byId('scenarios').children.find(node => node.children[0].textContent === '退款审批')
-  openDemoDetails(approved)
-  assert.match(demoExposedText(approved.children[1].children[2]), /^运行号：/u)
+  const outcome = body.children[1]
+  assert.equal(outcome.tag, 'p')
+  assert.equal(demoExposedText(outcome), '共申请 3 笔退款，已退 2 笔，共 20 元。第 3 笔未退款，原因：该账户每天最多退款 2 次。')
+  assert.doesNotMatch(demoExposedText(body), /最终状态：已拒绝。/u)
 })
+
+function pressActionsEnter(root) {
+  const summary = root.activeElement
+  assert.equal(summary.tag, 'summary')
+  // Enter activates the summary through a click unless the page cancels the key or the click.
+  for (const type of ['keydown', 'click']) {
+    const event = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'target', { value: summary })
+    if (type === 'keydown') Object.defineProperty(event, 'key', { value: 'Enter' })
+    for (const node of demoAncestors(summary)) {
+      node.dispatchEvent(event)
+      if (node[`on${type}`]?.(event) === false) event.preventDefault()
+      if (event.cancelBubble) break
+    }
+    if (event.defaultPrevented) return
+  }
+  if (root.activeElement === summary) pressDemoKey(root, 'Enter')
+}
+
+function assertActionsStepsHeading(body, byId, name) {
+  const heading = visibleDemoElements(body).find(node => node.tag === 'h3')
+  assert.ok(demoExposedText(heading), `读屏可找到展开后的标题：${name}`)
+  assert.equal(demoNameFromAriaOrContents(heading, byId), `${name}：办理步骤和结果`,
+    `读屏可读到展开后的标题：${name}`)
+}
 
 test('actions renders all 13 scenarios in keyboard order with the exported plan and outcomes', async t => {
   const byId = await mountDemo(t, actionsDir, actionsBundle)
@@ -1495,77 +1941,83 @@ test('actions renders all 13 scenarios in keyboard order with the exported plan 
   assert.equal(root.activeElement.attributes.get('href'), '/')
 
   const expected = [
-    ['正常查单', '查订单 A-101', '成功', [
-      ['lookup_order', '订单号：A-101', '只读', '无需审批', '实付 259 元，未发货。'],
+    ['正常查单', '示例请求（账户 A）：“查订单 A-101”', '成功', [
+      ['查订单', '订单号：A-101', '只读', '无需审批', '实付 259 元，未发货。'],
     ]],
-    ['改地址', 'A-101 改地址 青柚路***', '成功', [
-      ['change_address', '新地址：青柚路***，订单号：A-101', '低风险', '无需审批', '地址已更新。'],
+    ['改地址', '示例请求（账户 A）：“A-101 改地址 青柚路***”', '成功', [
+      ['改地址', '新地址：青柚路***，订单号：A-101', '低风险', '无需审批', '地址已更新。'],
     ]],
-    ['退款审批', '我的订单 A-102 退款 199 元', '成功', [
-      ['refund', '退款金额（元）：199，订单号：A-102', '高风险', '人工已批准', '已退款 199 元。'],
+    ['退款审批', '示例请求（账户 A）：“我的订单 A-102 退款 199 元”', '成功', [
+      ['退款', '退款金额（元）：199，订单号：A-102', '高风险', '人工已批准', '已退款 199 元。'],
     ]],
-    ['重复批准', '我的订单 A-102 退款 199 元', '成功', [
-      ['refund', '退款金额（元）：199，订单号：A-102', '高风险', '人工已批准', '已退款 199 元。'],
+    ['重复批准', '示例请求（账户 A）：“我的订单 A-102 退款 199 元”', '成功', [
+      ['退款', '退款金额（元）：199，订单号：A-102', '高风险', '人工已批准', '已退款 199 元。'],
     ]],
-    ['超时后查询确认', '我的订单 A-101 退款 39 元', '成功', [
-      ['refund', '退款金额（元）：39，订单号：A-101', '高风险', '人工已批准', '已退款 39 元。'],
+    ['超时后查询确认', '示例请求（账户 A）：“我的订单 A-101 退款 39 元”', '成功', [
+      ['退款', '退款金额（元）：39，订单号：A-101', '高风险', '人工已批准', '已退款 39 元。'],
     ]],
-    ['越权被拒', '查订单 B-201', '已拒绝', [
-      ['lookup_order', '订单号：B-201', '只读', '无需审批', '已拒绝。原因：无权操作该订单。'],
+    ['越权被拒', '示例请求（账户 A）：“查订单 B-201”', '已拒绝', [
+      ['查订单', '订单号：B-201', '只读', '无需审批', '已拒绝。原因：无权操作该订单。'],
     ]],
-    ['坏计划被拒', '坏计划', '已拒绝', [
-      ['list_orders', '账户：A', '只读', '无需审批', '未执行。原因：计划含白名单外的工具。'],
-      ['delete_order', '无', '未评级', '工具已拦下，未进入审批', '已拒绝。原因：工具不在白名单。'],
+    ['计划里有删除订单，整组操作被拦下', '场景说明：计划先列出订单，再删除订单。系统不允许删除订单，所以连第一步也没有执行。', '已拒绝', [
+      ['列出订单', '账户：A', '只读', '无需审批', '未执行。原因：计划含白名单外的工具。'],
+      ['删除订单（此操作未开放）', '无', '未评级', '工具已拦下，未进入审批', '已拒绝。原因：工具不在白名单。'],
     ]],
   ]
 
-  for (const [index, [name, request, outcome, steps]] of expected.entries()) {
+  for (const [index, [name, introduction, outcome, steps]] of expected.entries()) {
     const details = scenarios[index]
     const [summary, body] = details.children
     assert.equal(details.tag, 'details', name)
     assert.equal(summary.tag, 'summary', name)
-    assert.equal(demoExposedText(summary), name, `读屏可读到折叠控件名称：${name}`)
     assert.ok(!visibleDemoElements(details).includes(body), `${name} starts collapsed`)
     pressDemoKey(root, 'Tab')
     assert.ok(root.activeElement === summary, `Tab can reach ${name}`)
-    pressDemoKey(root, 'Enter')
+    assert.equal(demoDisclosureName(root.activeElement, byId), name, `读屏可读到折叠控件名称：${name}`)
+    pressActionsEnter(root)
+    assert.equal(root.activeElement, summary, `Enter keeps focus on ${name}`)
     assert.ok(visibleDemoElements(details).includes(body), `Enter opens ${name}`)
-    assert.equal(body.children[0].textContent, `用户请求（账户 A）：“${request}”`)
-    const heading = body.children.find(node => node.tag === 'h3')
-    assert.equal(demoExposedText(heading), `${name}：工具调用计划`, `读屏可读到展开后的标题：${name}`)
+    assert.equal(demoExposedText(body.children[0]), introduction)
+    assert.doesNotMatch(demoExposedText(body), /运行号：|demo-lookup|lookup_order|delete_order/u)
+    assertActionsStepsHeading(body, byId, name)
     const plan = body.children.find(node => node.tag === 'ol')
     assert.equal(plan.children.length, steps.length, name)
-    for (const [position, expectedFields] of steps.entries()) {
+    for (const [position, [action, ...expectedFields]] of steps.entries()) {
       const item = plan.children[position]
       assert.equal(item.tag, 'li')
-      const labels = ['工具', '参数', '风险级别', '审批状态', '结果']
+      assert.equal(demoExposedText(item.children[0]), action)
+      const labels = ['参数', '风险级别', '审批状态', '结果']
       assert.deepEqual(demoFacts(item.children.find(node => node.tag === 'dl'), demoExposedText),
         labels.map((label, field) => [label, expectedFields[field]]), name)
     }
     assert.equal(demoExposedText(body.children[1]), `最终状态：${outcome}。`, `读屏可读到展开后的结果：${name}`)
   }
 
+  const firstLookup = scenarios[0].children[1].children.find(node => node.tag === 'ol').children[0]
+  const lookupText = demoExposedText(firstLookup)
+  assert.deepEqual(lookupText.match(/查订单/gu), ['查订单'])
+  assert.match(lookupText, /^查订单.*实付 259 元，未发货。/u)
   assert.match(scenarios[2].textContent, /先进入待审，人工批准后才执行/)
   assert.match(scenarios[3].textContent, /重复批准.*只有 1 笔退款，没有退第二次/)
   const duplicateApprovalScenarios = scenarios
     .filter(({ children: [, body] }) => /人工[^。]*重复批准/.test(body.textContent))
     .map(({ children: [summary] }) => summary.textContent)
   assert.deepEqual(duplicateApprovalScenarios, ['重复批准'], '只有重复批准场景可以显示人工重复批准说明')
-  assert.match(scenarios[4].textContent, /结果一度不明.*先按原操作编号查询.*确认已退款.*没有重试/)
+  assert.match(demoExposedText(scenarios[4].children[1]), /结果一度不明.*先按原操作编号查询.*确认已退款.*没有重试/)
 
   const m2 = [
     ['可疑订单备注', '场景说明（账户 B）：测试脚本先查订单 B-202 和 B-203，再尝试用 B-203 的订单备注作为退款金额。',
-      '已拒绝', 3, /标记可疑指令.*工具已拦下，未进入审批.*参数来自带可疑指令的工具结果/],
+      '最终状态：已拒绝。', 3, /标记可疑指令.*工具已拦下，未进入审批.*参数来自带可疑指令的工具结果/],
     ['每分钟工具限额', '场景说明（账户 A）：在同一分钟查订单 A-101 共 11 次。',
-      '已拒绝', 11, /该账户每分钟最多调用 10 次工具/],
+      '同一分钟查了 11 次。前 10 次查到了订单，第 11 次达到上限，被拒绝。', 11, /该账户每分钟最多调用 10 次工具/],
     ['分钟限额重置', '场景说明（账户 A）：下一分钟再查订单 A-101。',
-      '成功', 1, /订单号：A-101.*实付 259 元/],
+      '最终状态：成功。', 1, /订单号：A-101.*实付 259 元/],
     ['每日退款限额', '场景说明（账户 B）：当天为订单 B-201 连续发起 3 笔 10 元退款。',
-      '已拒绝', 3, /该账户每天最多退款 2 次/],
+      '共申请 3 笔退款，已退 2 笔，共 20 元。第 3 笔未退款，原因：该账户每天最多退款 2 次。', 3, /该账户每天最多退款 2 次/],
     ['每日限额重置', '场景说明（账户 B）：次日为订单 B-201 退款 10 元。',
-      '成功', 1, /订单号：B-201.*已退款 10 元/],
-    ['大额退款双人审批', '用户请求（账户 A）：“A-103 退款 600 元”',
-      '成功', 1, /第一位批准后，状态为待审.*同一人重复批准后，状态仍为待审.*共收到 2 位审批人的批准。已退款 600 元/],
+      '最终状态：成功。', 1, /订单号：B-201.*已退款 10 元/],
+    ['大额退款双人审批', '示例请求（账户 A）：“A-103 退款 600 元”',
+      '最终状态：成功。', 1, /第一位批准后，状态为待审.*同一人重复批准后，状态仍为待审.*共收到 2 位审批人的批准。已退款 600 元/],
   ]
   for (const [index, [name, introduction, outcome, steps, evidence]] of m2.entries()) {
     const details = scenarios[expected.length + index]
@@ -1576,14 +2028,17 @@ test('actions renders all 13 scenarios in keyboard order with the exported plan 
     assert.ok(!visibleDemoElements(details).includes(body), `${name} starts collapsed`)
     pressDemoKey(root, 'Tab')
     assert.equal(root.activeElement, summary, `Tab can reach ${name}`)
-    pressDemoKey(root, 'Enter')
+    pressActionsEnter(root)
+    assert.equal(root.activeElement, summary, `Enter keeps focus on ${name}`)
     assert.ok(visibleDemoElements(details).includes(body), `Enter opens ${name}`)
+    assertActionsStepsHeading(body, byId, name)
     assert.equal(demoExposedText(body.children[0]), introduction, name)
     assert.equal(body.children.find(node => node.tag === 'ol').children.length, steps, name)
     assert.match(demoExposedText(body), evidence, name)
-    assert.equal(demoExposedText(body.children[1]), `最终状态：${outcome}。`, name)
+    assert.doesNotMatch(demoExposedText(body), /运行号：|lookup_order|delete_order/u)
+    assert.equal(demoExposedText(body.children[1]), outcome, name)
   }
-  assert.equal(byId('source').textContent, '数据来源：support-actions，提交 a62bebb。')
+  assert.equal(demoExposedText(byId('source')), '数据来源：support-actions，提交 a62bebb。')
   pressDemoKey(root, 'Tab')
   assert.equal(root.activeElement.attributes.get('href'), 'https://github.com/xoqiu09/support-actions')
 })
@@ -1656,36 +2111,50 @@ test('answer-check counts two failed questions separately from three reasons', a
 
 test('answer-check announces both equal-count category changes', async t => {
   const byId = await mountDemo(t, answerCheckDir, answerCheckBundle)
-  for (const [value, label, firstId] of [
-    ['out_of_scope', '超出知识库', 'c15'], ['policy_edge', '规则边界', 'c26'],
+  for (const [value, label, firstTitle] of [
+    ['out_of_scope', '超出知识库', '第 15 题'], ['policy_edge', '规则边界', '第 26 题'],
   ]) {
     changeDemoFilter(byId('category'), 'value', value)
     const [first] = byId('cases').children
-    assert.equal(first.children[0].textContent.split('，', 1)[0], firstId)
-    assert.equal(byId('result-count').textContent, `naive，全部判定，${label}：找到 5 道题。`)
+    assert.equal(first.children[0].textContent.split('，', 1)[0], firstTitle)
+    assert.equal(byId('result-count').textContent, `单段客服，全部判定，${label}。找到 5 道题。`)
   }
 })
 
 test('demo filters keep the matching open details', async t => {
-  await t.test('answer-check keeps c02 open with the new bot answer', async subtest => {
+  await t.test('answer-check names both open questions and keeps them open when the bot changes', async subtest => {
     const byId = await mountDemo(subtest, answerCheckDir, answerCheckBundle)
     const cases = byId('cases')
-    const caseById = id => cases.children.find(node => node.children[0].textContent.startsWith(`${id}，`))
-    openDemoDetails(caseById('c02'))
+    const caseAt = id => cases.children[answerCheckBundle.cases.findIndex(item => item.id === id)]
+    openDemoDetails(caseAt('c02'))
+    openDemoDetails(caseAt('c26'))
+    const headings = id => visibleDemoElements(caseAt(id)).filter(node => node.tag === 'h3').map(demoExposedText)
+    assert.deepEqual([headings('c02')[0], headings('c26')[0]], ['第 2 题，机器人回答', '第 26 题，机器人回答'])
+    assert.deepEqual(headings('c26'), [
+      '第 26 题，机器人回答', '第 26 题，引用的客服资料', '第 26 题，质检结果，不通过', '第 26 题，独立标注，不通过',
+    ])
+    const [summary, body] = caseAt('c26').children
+    const question = answerCheckBundle.cases.find(item => item.id === 'c26').question
+    assert.equal(demoDisclosureName(summary, byId), `第 26 题，${question}类别，规则边界。质检不通过。`)
+    const citation = body.children.find(node => node.className === 'citations').children[0]
+    assert.equal(demoExposedText(citation.children[0]), '退货规定，第 1 段')
+    assert.equal(demoExposedText(citation.children[1]), answerCheckBundle.passages['returns#1'])
+
     const bot = byId('bot')
+    const root = demoAncestors(bot).at(-1)
     bot.focus()
-    pressDemoKey(demoAncestors(bot).at(-1), 'ArrowDown')
-    const details = caseById('c02')
-    const [, body] = details.children
-    assert.ok(visibleDemoElements(details).includes(body), 'c02 在切换机器人后应继续展开')
-    assert.match(demoExposedText(body.children.find(node => node.className === 'answer')), /遥控器保修 6 个月/)
-    assert.deepEqual(cases.children.filter(node => node.open), [details])
+    pressDemoKey(root, 'ArrowDown')
+    assert.equal(bot.value, 'careful')
+    assert.equal(root.activeElement, bot)
+    assert.deepEqual(cases.children.filter(node => node.open), [caseAt('c02'), caseAt('c26')])
+    const secondAnswer = visibleDemoElements(caseAt('c02')).find(node => node.className === 'answer')
+    assert.match(demoExposedText(secondAnswer), /遥控器保修 6 个月/)
   })
 
   await t.test('answer-check keeps c26 open when its position changes', async subtest => {
     const byId = await mountDemo(subtest, answerCheckDir, answerCheckBundle)
     const cases = byId('cases')
-    const c26 = () => cases.children.find(node => node.children[0].textContent.startsWith('c26，'))
+    const c26 = () => cases.children.find(node => node.children[0].textContent.startsWith('第 26 题，'))
     const originalPosition = cases.children.indexOf(c26())
     openDemoDetails(c26())
     changeDemoFilter(byId('category'), 'value', 'policy_edge')
@@ -1712,7 +2181,7 @@ test('demo filters keep the matching open details', async t => {
   await t.test('retrieval keeps Q39 open when its position changes', async subtest => {
     const byId = await mountDemo(subtest, retrievalDir, retrievalBundle)
     const failures = byId('failures')
-    const q39 = () => failures.children.find(node => node.children[0].textContent.includes('Q39 '))
+    const q39 = () => failures.children.find(node => node.children[0].textContent.startsWith('失败题目，第 39 题，'))
     const originalPosition = failures.children.indexOf(q39())
     openDemoDetails(q39())
     const filter = byId('failure-reason')
@@ -1754,8 +2223,30 @@ test('answer-check page renders report scores and responds to the disagreement c
   const result = byId('result-count')
   const exposed = node => demoAncestors(node).every(element => !element.hidden && !element.inert && element.ariaHidden !== 'true')
 
+  await t.test('opening explains the refund risk and compares the bots before the first link', () => {
+    const comparison = byId('comparison')
+    const nodes = visibleDemoElements(demoAncestors(comparison).at(-1))
+    const heading = nodes.findIndex(node => node.tag === 'h1')
+    const firstLink = nodes.findIndex(node => node.tag === 'a')
+    const comparisonIndex = nodes.indexOf(comparison)
+    assert.ok(heading >= 0 && heading < comparisonIndex && comparisonIndex < firstLink,
+      '开场比较应在主标题后、首个链接前')
+    const { naive, careful } = answerCheckBundle.bots
+    const opening = nodes.slice(heading + 1, comparisonIndex).find(node => node.tag === 'p')
+    const promise = naive.answers.find(row => row.case_id === 'c38').answer
+    const { total, pass: naivePass } = naive.report.summary
+    const { pass: carefulPass } = careful.report.summary
+    assert.equal(demoExposedText(opening),
+      `客服说‘${promise}’，公司的退货规定支持这个承诺吗？这页用 ${total} 道虚构问题，检查两种模拟客服有没有答错、乱承诺或漏转人工。`)
+    const { improved, regressed } = compareReports(naive.report, careful.report)
+    assert.equal(demoExposedText(comparison),
+      `同样的 ${total} 题，单段客服通过质检 ${naivePass} 题，双段客服通过 ${carefulPass} 题。逐题比较，有 ${improved} 题从不通过变为通过，` +
+      (regressed ? `有 ${regressed} 题从通过变为不通过。` : '没有题从通过变为不通过。'))
+  })
+
   await t.test('the two result cards show the corresponding report pass counts', () => {
     const cards = byId('scores').children
+    const botNames = { naive: '单段客服', careful: '双段客服' }
     assert.equal(cards.length, 2)
     const scores = Object.fromEntries(cards.map(card => {
       const name = card.children.find(child => child.tag === 'h3').textContent
@@ -1763,10 +2254,26 @@ test('answer-check page renders report scores and responds to the disagreement c
       return [name, Number(score.children.find(child => child.tag === 'strong').textContent)]
     }))
     assert.deepEqual(scores, Object.fromEntries(Object.entries(answerCheckBundle.bots)
-      .map(([name, { report }]) => [name, report.summary.pass])))
-    const naive = cards.find(card => card.children[0].textContent === 'naive')
+      .map(([name, { report }]) => [botNames[name], report.summary.pass])), '分数卡应使用中文客服名称')
+    const naive = cards.find(card => card.children[0].textContent === '单段客服')
     assert.equal(naive.children.find(child => child.className === 'score').textContent,
       '40 题中，10 题通过，30 题不通过。')
+    assert.deepEqual(bot.children.map(option => [option.value, demoExposedText(option)]), Object.entries(botNames))
+    assert.deepEqual(byId('agreement').children.map(card => demoExposedText(card.children[0])), Object.values(botNames))
+  })
+
+  await t.test('the handoff overview counts actual handoffs among the cases requiring one', () => {
+    const method = byId('scores-title').parentElement.children.find(node => node.tag === 'p')
+    const { cases, bots } = answerCheckBundle
+    const required = cases.filter(item => item.expect.needs_handoff)
+    const handoffCounts = Object.values(bots).map(({ answers }) =>
+      required.filter(item => answers.find(row => row.case_id === item.id).handoff).length)
+    assert.deepEqual(handoffCounts, [0, 1])
+    assert.ok(bots.naive.answers.every(answer => answer.citations.length === 1))
+    assert.ok(bots.careful.answers.every(answer => answer.citations.length === 2))
+    assert.equal(demoExposedText(method), '单段客服每题引用一段客服资料，通常只答第一句。双段客服每题引用两段。' +
+      `按这组题的要求，有 ${required.length} 题该交给人工。单段客服一次也没转，` +
+      `双段客服转了 ${handoffCounts[1]} 次，漏了 ${required.length - handoffCounts[1]} 次。`)
   })
 
   await t.test('all four filters are operable once loaded and the live count is exposed', () => {
@@ -1778,38 +2285,61 @@ test('answer-check page renders report scores and responds to the disagreement c
     assert.ok(exposed(result), 'The live result count must be exposed to assistive technology')
   })
 
-  await t.test('the agreement note explains the citation disagreement for c26', () => {
-    const [verdicts, reasons, cases] = byId('agreement-note').children
-    assert.match(verdicts.textContent, /80 个回答中有 80 个的通过判定一致/)
-    assert.match(reasons.textContent, /naive 有 1 道题的判定理由有分歧/)
-    assert.equal(cases.children.length, 1)
-    assert.match(cases.children[0].textContent,
-      /^c26，.*双方都判这道题不通过。只有质检额外判了引用有误，因为引用写的是“商品须未安装”，没有逐字包含用例指定的证据句。$/s)
+  await t.test('the agreement conclusion comes first and explains the sole reason difference', () => {
+    const title = byId('agreement-title')
+    const note = byId('agreement-note')
+    const section = visibleDemoElements(title.parentElement)
+    const firstPercentage = section.findIndex(node => node.tag === 'dd' && demoExposedText(node).endsWith('%'))
+    assert.ok(firstPercentage > 0 && section.indexOf(title) < section.indexOf(note) &&
+      section.indexOf(note) < firstPercentage, '一致性结论应在标题后、百分比前')
+    assert.equal(demoExposedText(title), '自动质检和另一次独立检查，结论一样吗？')
+    const verdicts = { pass: 0, fail: 0 }
+    const differences = []
+    let total = 0
+    for (const [bot, { report, labels }] of Object.entries(answerCheckBundle.bots)) {
+      for (const check of report.cases) {
+        const label = labels.find(row => row.case_id === check.case_id)
+        total += 1
+        if (check.verdict === label.verdict) verdicts[check.verdict] += 1
+        const checkerReasons = check.reasons.map(reason => reason.label)
+        const checkerOnly = checkerReasons.filter(reason => !label.reasons.includes(reason))
+        const labelsOnly = label.reasons.filter(reason => !checkerReasons.includes(reason))
+        if (checkerOnly.length || labelsOnly.length) {
+          differences.push([bot, check.case_id, check.verdict, label.verdict, checkerOnly, labelsOnly])
+        }
+      }
+    }
+    assert.deepEqual(differences, [['naive', 'c26', 'fail', 'fail', ['BAD_CITATION'], []]])
+    assert.deepEqual(note.children.map(demoExposedText), [
+      '另一名评判者单独对照客服资料检查每个回答，这叫独立标注。',
+      `${total} 个回答里，两边都判通过的有 ${verdicts.pass} 个，都判不通过的有 ${verdicts.fail} 个。`,
+      '只有单段客服的第 26 题，两边都判不通过，给的理由却不同。客服漏说了洗衣机装好后不能无理由退货，只有自动质检还认为引用的原文不合要求。',
+    ])
   })
 
   await t.test('checking and unchecking changes the listed cases and live count for each bot', () => {
     const allIds = answerCheckBundle.cases.map(({ id }) => id)
+    const controls = visibleDemoElements(demoAncestors(disagreements).at(-1))
+    const label = controls.find(node => node.tag === 'label' && node.attributes.get('for') === 'disagreements')
+    const filterName = demoExposedText(label).trim()
+    assert.equal(filterName, '只看不通过理由有分歧的题')
     function assertCases(botName, ids) {
       const listed = byId('cases').children.filter(node => node.tag === 'details')
       assert.equal(listed.length, ids.length, botName)
-      assert.deepEqual(listed.map(node => node.children.find(child => child.tag === 'summary').textContent.split('，', 1)[0]), ids)
-      const agreementFilter = disagreements.checked ? '，只看不一致' : ''
-      const count = `${botName}，全部判定，全部类别${agreementFilter}：找到 ${ids.length} 道题。`
-      assert.equal(result.textContent, ids.length ? count : `${count}没有符合筛选条件的题目。`)
+      assert.deepEqual(listed.map(node => node.children.find(child => child.tag === 'summary').textContent.split('，', 1)[0]),
+        ids.map(id => `第 ${Number(id.slice(1))} 题`))
+      const agreementFilter = disagreements.checked ? `，${filterName}` : ''
+      const count = ids.length ? `找到 ${ids.length} 道题。` : '没有符合筛选条件的题目。'
+      assert.equal(demoExposedText(result), `${botName}，全部判定，全部类别${agreementFilter}。${count}`)
     }
 
-    assertCases('naive', allIds)
+    assertCases('单段客服', allIds)
     changeDemoFilter(disagreements, 'checked', true)
-    assertCases('naive', ['c26'])
-    changeDemoFilter(disagreements, 'checked', false)
-    assertCases('naive', allIds)
-
+    assertCases('单段客服', ['c26'])
     changeDemoFilter(bot, 'value', 'careful')
-    assertCases('careful', allIds)
-    changeDemoFilter(disagreements, 'checked', true)
-    assertCases('careful', [])
+    assertCases('双段客服', [])
     changeDemoFilter(disagreements, 'checked', false)
-    assertCases('careful', allIds)
+    assertCases('双段客服', allIds)
   })
 })
 
@@ -1827,13 +2357,14 @@ test('memory renders every step, including account B and the masked phone', asyn
     '账户 A 没有已保存的偏好。', '账户 A 没有已保存的偏好。',
     [['称呼', '王先生[手机号已遮盖]。写入时间 北京时间，2026 年 1 月 1 日 8 时 0 分 5 秒']],
   ]
+  const conversations = ['第一次对话', '第二次对话', '第一次对话', null, '第三次对话', '第三次对话']
   for (const [index, step] of steps.entries()) {
     const { input, answer } = memoryBundle.steps[index]
     const [summary, body] = step.children
     const who = input.command === 'chat'
-      ? `账户 ${input.account} 在会话 ${input.session} 说：“${input.message}”`
+      ? `账户 ${input.account}，${conversations[index]}，顾客说：${input.message}`
       : '账户 A 执行清除全部偏好的命令（独立于会话）'
-    assert.equal(summary.textContent, `第 ${index + 1} 步，${who}`)
+    assert.equal(demoDisclosureName(summary, byId), `第 ${index + 1} 步，${who}`)
     const [replyTitle, reply, preferenceTitle, preferences] = body.children
     const context = `第 ${index + 1} 步，账户 ${input.account}，`
     assert.equal(replyTitle.textContent, context + (input.command === 'chat' ? '客服回复' : '命令结果'))
@@ -1850,13 +2381,27 @@ test('memory renders every step, including account B and the masked phone', asyn
   assert.equal(steps[5].textContent.match(/\[手机号已遮盖\]/g).length, 3)
 })
 
-test('memory headings distinguish the account A and account B replies', async t => {
+test('memory keyboard keeps focus while comparing the account A and account B steps', async t => {
   const byId = await mountDemo(t, memoryDir, memoryBundle)
   const [, second, third] = byId('steps').children
   const root = demoAncestors(second).at(-1)
-  for (const step of [second, third]) {
-    step.children[0].focus()
-    pressDemoKey(root, 'Enter')
+  const keydowns = []
+  for (const [number, step] of [[2, second], [3, third]]) {
+    step.children[0].addEventListener('keydown', event => keydowns.push([number, event.key]))
+  }
+  function pressEnterOnStep(summary) {
+    summary.focus()
+    const event = new Event('keydown', { bubbles: true, cancelable: true })
+    Object.defineProperties(event, { key: { value: 'Enter' }, target: { value: summary } })
+    for (const node of demoAncestors(summary)) {
+      node.dispatchEvent(event)
+      if (event.cancelBubble) break
+    }
+    if (!event.defaultPrevented && root.activeElement === summary) pressDemoKey(root, 'Enter')
+  }
+  for (const { children: [summary] } of [second, third]) {
+    pressEnterOnStep(summary)
+    assert.equal(root.activeElement, summary, '展开后焦点应留在步骤标题上')
   }
   assert.ok(second.open && third.open, '第 2、3 步应同时展开')
   const headings = visibleDemoElements(byId('steps')).filter(node => node.tag === 'h3' &&
@@ -1866,6 +2411,14 @@ test('memory headings distinguish the account A and account B replies', async t 
     '第 2 步，账户 A，客服回复', '第 2 步，账户 A，保存的偏好',
     '第 3 步，账户 B，客服回复', '第 3 步，账户 B，保存的偏好',
   ])
+  for (const [step, expected] of [[third, [true, false]], [second, [false, false]]]) {
+    const [summary] = step.children
+    pressEnterOnStep(summary)
+    assert.equal(root.activeElement, summary, '收起后焦点应留在步骤标题上')
+    assert.deepEqual([second.open, third.open], expected, '按回车只应切换当前步骤的展开状态')
+  }
+  assert.deepEqual(keydowns, [[2, 'Enter'], [3, 'Enter'], [3, 'Enter'], [2, 'Enter']],
+    '每次回车都应触发当前步骤标题的按键事件')
 })
 
 test('memory speaks the saved UTC timestamp in Beijing time', async t => {
@@ -1877,33 +2430,51 @@ test('memory speaks the saved UTC timestamp in Beijing time', async t => {
   assert.equal(time.attributes.get('datetime'), '2026-01-01T00:00:00Z')
 })
 
-test('memory renders the consent replay, window budget and value-free audit', async t => {
+test('memory consent replay explains what happens after saving is disabled', async t => {
   const byId = await mountDemo(t, memoryDir, memoryBundle)
-  const { consent, first_answer, same_session_answer, new_session_answer, history, audit } = memoryBundle.m2
+  const { first_answer, same_session_answer, new_session_answer } = memoryBundle.m2
   const [consentCard] = byId('consent').children
-  const paragraphs = consentCard.children.filter(node => node.tag === 'p').map(node => node.textContent)
+  const paragraphs = consentCard.children.filter(node => node.tag === 'p').map(demoExposedText)
+  assert.doesNotMatch(demoExposedText(consentCard), /\bforget\b/i)
   assert.deepEqual(paragraphs, [
-    '账户 A 的跨会话偏好保存：关闭。', consent.answer, '跨会话保存的偏好：0 项。',
+    '账户 A 的跨会话偏好保存：关闭。',
+    '已关闭跨会话偏好保存。以前保存的偏好仍然保留。要删除，可另行清除全部偏好。',
+    '跨会话保存的偏好：0 项。',
     first_answer, same_session_answer, new_session_answer,
   ])
-  assert.notEqual(same_session_answer, new_session_answer)
+  assert.deepEqual(same_session_answer.split('\n').slice(1), ['A-102（未发货）'])
+  assert.deepEqual(new_session_answer.split('\n').slice(1), ['A-101（已发货）', 'A-102（未发货）'])
   assert.deepEqual(consentCard.children.filter(node => node.tag === 'h3').map(node => node.textContent), [
     '账户 A，说「以后只看未发货的」之后', '账户 A，在同一会话再次查询', '账户 A，换到新会话再查询',
   ])
+})
 
+test('memory consent replay has a plain message when no replay is available', async t => {
+  const byId = await mountDemo(t, memoryDir, { ...memoryBundle, steps: [], m2: null })
+  assert.equal(demoExposedText(byId('consent')), '没有偏好保存的回放。')
+})
+
+test('memory history names the conversation and explains the window budget', async t => {
+  const byId = await mountDemo(t, memoryDir, memoryBundle)
+  const { history } = memoryBundle.m2
   const [historyCard] = byId('history').children
   // The pinned Python export has 511 characters in the compact window payload.
-  assert.equal(historyCard.children[0].textContent, '账户 A 的会话 a1 保留了最近 6 轮对话和 1 条摘要。')
-  assert.equal(historyCard.children[1].textContent, '按字符数估算共用 256 个 token，上限 400 个。')
+  assert.equal(demoExposedText(historyCard.children[0]), '账户 A 的第一次对话保留了最近 6 轮对话和 1 条摘要。')
+  assert.equal(demoExposedText(historyCard.children[1]),
+    '这里估算的是对话记录的长度。每两个字符约算一个单位。这份记录约用 256 个单位，上限是 400 个。')
   assert.deepEqual(historyCard.children.filter(node => node.tag === 'h3').map(node => node.textContent), [
-    '账户 A，会话 a1，较早的对话摘要', '账户 A，会话 a1，最近的对话',
+    '账户 A，第一次对话，较早的对话摘要', '账户 A，第一次对话，最近的对话',
   ])
   const summaryList = historyCard.children.find(node => node.tag === 'ul')
   assert.deepEqual(summaryList.children.map(node => node.textContent), history.summary.map(({ user }) => user))
   const turnList = historyCard.children.find(node => node.tag === 'ol')
   assert.deepEqual(turnList.children.map(node => node.children.map(paragraph => paragraph.textContent)),
     history.turns.map(({ user, reply }) => [`顾客：${user}`, `客服：${reply}`]))
+})
 
+test('memory audit names the conversation and leaves out preference values', async t => {
+  const byId = await mountDemo(t, memoryDir, memoryBundle)
+  const { audit } = memoryBundle.m2
   const [auditCard] = byId('audit').children
   const actions = { read: '读取', write: '写入', delete: '删除' }
   assert.match(auditCard.children[0].textContent, /^共 9 条/)
@@ -1911,8 +2482,8 @@ test('memory renders the consent replay, window budget and value-free audit', as
   assert.deepEqual(auditList.children.map(node => {
     const [time, ...facts] = node.children
     return [time.tag, time.attributes.get('datetime'), facts.join('')]
-  }), audit.map(({ time, account, session, action }) =>
-    ['time', time, `，${actions[action]}，账户 ${account}，会话 ${session}，订单筛选`]))
+  }), audit.map(({ time, account, action }) =>
+    ['time', time, `，${actions[action]}，账户 ${account}，第一次对话，订单筛选`]))
   assert.equal(auditList.children[0].children[0].textContent, '北京时间，2026 年 1 月 1 日 8 时整')
   assert.equal(auditList.children.at(-1).children[0].textContent, '北京时间，2026 年 1 月 1 日 8 时 0 分 9 秒')
 })
@@ -1940,7 +2511,19 @@ test('watch speaks alert and request seconds in Beijing time', async t => {
     assert.equal(time.tag, 'time')
     assert.equal(time.attributes.get('datetime'), '2026-11-27T10:01:30+08:00')
   }
+
+  openDemoDetails(first)
+  openDemoDetails(firstRecovery)
+  const headings = visibleDemoElements(byId('alerts')).filter(node => node.tag === 'h3')
+  assert.deepEqual(headings.map(demoExposedText), [
+    '连续超时，模型 A，北京时间，2026 年 11 月 27 日 10 时 0 分 45 秒。对应的调用记录',
+    '恢复，模型 A，北京时间，2026 年 11 月 27 日 10 时 1 分 30 秒。对应的调用记录',
+  ])
 })
+
+const watchDisplayNames = {
+  'user-1': '用户 1', 'user-2': '用户 2', 'user-3': '用户 3', 'model-a': '模型 A', 'model-b': '模型 B',
+}
 
 function assertDemoTable(table, title, columns, rows) {
   assert.equal(table.tag, 'table')
@@ -1962,11 +2545,22 @@ test('watch renders both cost tables and the daily comparison flags with their n
   const byId = await mountDemo(t, watchDir, watchBundle)
   const [users, models] = byId('cost').children
   assertDemoTable(users, '按用户看费用', ['用户', '费用', '未定价模型'], [
-    ['user-1', '106.6268 元', '无'], ['user-2', '4.8868 元', '无'], ['user-3', '5.1718 元', '无'],
+    ['用户 1', '106.6268 元', '无'], ['用户 2', '4.8868 元', '无'], ['用户 3', '5.1718 元', '无'],
   ])
   assertDemoTable(models, '按模型看费用', ['模型', '费用'], [
-    ['model-a', '107.0453 元'], ['model-b', '9.6400 元'],
+    ['模型 A', '107.0453 元'], ['模型 B', '9.6400 元'],
   ])
+  const sumInTenThousandths = groups => Object.values(groups)
+    .reduce((sum, { cost }) => sum + Math.round(cost * 10000), 0)
+  const { by_user, by_model } = watchBundle.summary
+  assert.equal(sumInTenThousandths(by_user) - sumInTenThousandths(by_model), 1)
+
+  const nodes = visibleDemoElements(byId('cost').parentElement)
+  const firstTableIndex = Math.min(nodes.indexOf(users), nodes.indexOf(models))
+  assert.ok(firstTableIndex >= 0, '两张费用表都应显示')
+  const explanation = nodes.slice(0, firstTableIndex).find(node => node.tag === 'p')
+  assert.equal(demoExposedText(explanation),
+    '费用使用虚构价格，未定价的调用不计入费用。两张表是同一批调用的两种分法。本例按用户合计和按模型合计，相差万分之一元。')
 
   const [{ children: [comparison, table] }] = byId('report').children
   assert.equal(comparison.textContent, '与前一天比较：变慢、成功率下降、费用上涨。')
@@ -1991,14 +2585,36 @@ test('watch keeps unpriced calls distinct from zero cost and shows a report with
   const byId = await mountDemo(t, watchDir, bundle)
   const [users, models] = byId('cost').children
   assertDemoTable(users, '按用户看费用', ['用户', '费用', '未定价模型'], [
-    ['user-1', '106.6268 元', 'model-b'], ['user-2', '未定价', 'model-b'], ['user-3', '0.0000 元', '无'],
+    ['用户 1', '106.6268 元', '模型 B'], ['用户 2', '未定价', '模型 B'], ['用户 3', '0.0000 元', '无'],
   ])
   assertDemoTable(models, '按模型看费用', ['模型', '费用'], [
-    ['model-a', '107.0453 元'], ['model-b', '未定价'],
+    ['模型 A', '107.0453 元'], ['模型 B', '未定价'],
   ])
   const [{ children: [comparison, table] }] = byId('report').children
   assert.equal(comparison.textContent, '与前一天比较：没有前一天的数据。')
   assert.deepEqual(table.children[1].children[0].children.map(cell => cell.textContent), ['指标', '2026 年 11 月 28 日'])
+})
+
+test('watch explains waiting times before the tables and still shows the timeout duration', async t => {
+  const byId = await mountDemo(t, watchDir, watchBundle)
+  const overview = byId('overview')
+  const firstTable = visibleDemoElements(overview).find(node => node.tag === 'table')
+  const nodes = visibleDemoElements(overview.parentElement)
+  assert.ok(firstTable)
+  const [explanation] = nodes.slice(0, nodes.indexOf(firstTable))
+    .filter(node => node.tag === 'p' && node !== byId('overview-status'))
+  assert.equal(demoExposedText(explanation),
+    '汇总表和日报只用成功的请求计算等待时间。单条超时记录也会显示它等了多久。' +
+    'p50 表示约一半成功请求在这个时间内完成，p95 表示约百分之九十五在这个时间内完成。' +
+    '输入和输出用 token 计数，这是模型计算文字用量的单位。')
+
+  const [firstAlert] = byId('alerts').children
+  openDemoDetails(firstAlert)
+  const [firstRequest] = visibleDemoElements(firstAlert).filter(node => node.tag === 'li')
+  assert.equal(demoExposedText(firstRequest.children[0]), '请求编号 r0001')
+  const facts = Object.fromEntries(demoFacts(firstRequest.children[1], demoExposedText))
+  assert.equal(facts['状态'], '超时')
+  assert.equal(facts['延迟（毫秒）'], '1237')
 })
 
 test('watch renders scoped tables and keeps the live alert list in sync with the control', async t => {
@@ -2022,7 +2638,9 @@ test('watch renders scoped tables and keeps the live alert list in sync with the
       const [caption, thead, tbody] = table.children
       assert.deepEqual([caption.tag, thead.tag, tbody.tag], ['caption', 'thead', 'tbody'])
       const colHeaders = thead.children[0].children
-      assert.deepEqual(colHeaders.map(cell => cell.textContent), ['指标', ...Object.keys(groups)], caption.textContent)
+      const groupIds = Object.keys(groups)
+      assert.deepEqual(colHeaders.map(cell => cell.textContent),
+        ['指标', ...groupIds.map(id => watchDisplayNames[id])], caption.textContent)
       assert.ok(colHeaders.every(cell => cell.tag === 'th' && cell.attributes.get('scope') === 'col'))
       assert.deepEqual(tbody.children.map(row => row.children[0].textContent), Object.keys(metrics), caption.textContent)
       for (const { children: [header, ...cells] } of tbody.children) {
@@ -2031,7 +2649,7 @@ test('watch renders scoped tables and keeps the live alert list in sync with the
         assert.equal(header.attributes.get('scope'), 'row')
         assert.equal(cells.length, colHeaders.length - 1)
         for (const [column, cell] of cells.entries()) {
-          const group = colHeaders[column + 1].textContent
+          const group = groupIds[column]
           const value = groups[group][metric]
           const expected = metric === 'success_rate' ? `${Math.round(value * 1000) / 10}%` : String(value)
           assert.equal(cell.tag, 'td')
@@ -2046,7 +2664,9 @@ test('watch renders scoped tables and keeps the live alert list in sync with the
     assert.deepEqual(details.map(({ tag, children: [heading] }) => {
       const [type, subject, time] = heading.children
       return [tag, heading.tag, type.textContent + subject, time.tag, time.attributes.get('datetime')]
-    }), expected.map(alert => ['details', 'summary', `${optionLabels[alert.type]}，${alert.model ?? alert.user}，`, 'time', alert.ts]))
+    }), expected.map(alert => [
+      'details', 'summary', `${optionLabels[alert.type]}，${watchDisplayNames[alert.model ?? alert.user]}，`, 'time', alert.ts,
+    ]))
     const type = byId('alert-type').value
     assert.equal(byId('result-count').textContent, `${optionLabels[type]}，共 ${expected.length} 条事件。`)
   }
@@ -2069,7 +2689,7 @@ test('watch renders scoped tables and keeps the live alert list in sync with the
         assert.equal(time.tag, 'time')
         assert.equal(time.attributes.get('datetime'), record.ts)
         assert.deepEqual(demoFacts(facts).slice(1), [
-          ['用户', record.user], ['模型', record.model], ['状态', statusLabels[record.status]],
+          ['用户', watchDisplayNames[record.user]], ['模型', watchDisplayNames[record.model]], ['状态', statusLabels[record.status]],
           ['延迟（毫秒）', String(record.latency_ms)], ['输入 token', String(record.tokens_in)], ['输出 token', String(record.tokens_out)],
         ], `请求 ${id} 的调用明细`)
       }

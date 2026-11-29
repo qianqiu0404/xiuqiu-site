@@ -12,8 +12,8 @@
   <main class="page">
     <header class="intro">
       <h1>知识库检索评测演示</h1>
-      <p>比较不同切块和检索方式，看看客服能不能找到回答问题所需的原文。</p>
-      <p class="muted">青柚家电、知识库文章和测试问题均为虚构。</p>
+      <p>顾客问“送货预约的上门时间怎么改？”这个演示检查客服能否从家电说明里找到回答所需的完整原句。文章和问题都是虚构的。</p>
+      <p id="opening-summary" hidden></p>
       <a class="home-link" href="/">返回作品集首页</a>
     </header>
 
@@ -21,7 +21,8 @@
 
     <section aria-labelledby="matrix-title">
       <h2 id="matrix-title">评测结果</h2>
-      <p>下表是关闭同义词扩展时的结果。Recall@k 是前 k 个片段中找到完整标准原句的题目比例。MRR 越高，完整原句在整个排名里越靠前。</p>
+      <p id="load-status" class="result-count" role="status" aria-atomic="true"></p>
+      <p>下表是关闭同义词扩展时的结果。找到原句的题目比例，表示只看指定数量的片段时，有多少题能找到完整原句。排名得分看全部片段。首个含完整原句的片段排第一得 1 分，排第二得二分之一，依此类推。找不到得 0 分，再对所有题取平均。</p>
       <div id="matrix"></div>
     </section>
 
@@ -32,8 +33,8 @@
     </section>
 
     <section aria-labelledby="failures-title">
-      <h2 id="failures-title">失败题目</h2>
-      <p>这里列出关闭同义词扩展时的失败题目。</p>
+      <h2 id="failures-title">哪些题在部分设置下没找到原句</h2>
+      <p id="failure-scope"></p>
       <fieldset class="card filter-card" id="filters" disabled>
         <legend>筛选失败题目</legend>
         <div class="field">
@@ -69,9 +70,9 @@
       <h2 id="verification-title">怎么验证的</h2>
       <ul>
         <li>用 6 篇文章和 40 道原有题核对 18 种基础设置，按原文位置重算哪些片段含有完整的标准原句。</li>
-        <li>用手算结果核对 BM25 的打分和排序，以及取前 1、3、5 个片段时的 Recall 和 MRR。</li>
+        <li>用手算核对按关键词打分的方法（BM25）。分别核对看前 1、3、5 段时找到原句的题目比例，再核对完整排序的平均得分。</li>
         <li>用同一道题核对原句在无重叠时会被切断，重叠 50 个字后能完整检出，并验证四种失败归因。</li>
-        <li>核对推荐设置在 Recall@3 相同的情况下优先选择 MRR 较高的一项，并检查两次导出完全一致。</li>
+        <li>核对推荐设置在前三段找到原句的题目比例相同时，优先选择全程排名得分较高的一项。还检查了两次导出是否完全一致。</li>
       </ul>
     </section>
   </main>
