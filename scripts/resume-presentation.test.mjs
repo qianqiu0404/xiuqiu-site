@@ -737,7 +737,7 @@ test('memory M2 bundle preserves the consent, window and audit results from the 
 
 test('watch bundle totals and alert traces match the source export', () => {
   const { source, summary, alerts, report } = watchBundle
-  assert.deepEqual(source, { repo: 'agent-watch', commit: '4385fd8' })
+  assert.deepEqual(source, { repo: 'agent-watch', commit: 'afed729' })
   assert.equal(summary.bad_lines, 2)
   const totals = groups => Object.fromEntries(Object.entries(groups).map(([name, row]) =>
     [name, [row.calls, row.timeouts, row.errors, row.tokens_in, row.tokens_out]]))
@@ -755,7 +755,7 @@ test('watch bundle totals and alert traces match the source export', () => {
     date: '2026-11-28',
     metrics: { calls: 5, p95_ms: 2600, success_rate: 0.4, cost: 80.1425, tokens_in: 50, tokens_out: 20020, unpriced_model_count: 0 },
     comparison: {
-      flags: ['变慢', '失败变多', '费用上涨'], message: null, previous_date: '2026-11-27',
+      flags: ['变慢', '成功率下降', '费用上涨'], message: null, previous_date: '2026-11-27',
       previous: { calls: 200, p95_ms: 1687, success_rate: 0.925, cost: 36.5428, tokens_in: 2374, tokens_out: 7567, unpriced_model_count: 0 },
     },
   })
@@ -798,7 +798,7 @@ test('answer-check agreement totals and rates match the paired verdicts', () => 
 
 test('answer-check bundle totals match both saved report summaries', () => {
   const { cases, bots } = answerCheckBundle
-  assert.deepEqual(answerCheckBundle.source, { repo: 'support-answer-check', commit: 'd2c90be' })
+  assert.deepEqual(answerCheckBundle.source, { repo: 'support-answer-check', commit: 'cbd77e2' })
   const caseIds = cases.map(item => item.id).sort()
   assert.equal(caseIds.length, 40)
   assert.equal(new Set(caseIds).size, caseIds.length)
@@ -1473,6 +1473,18 @@ test('actions reads the minute limit outcome before the eleven calls', async t =
   assert.equal(body.children.find(node => node.tag === 'ol').children.length, 11)
 })
 
+test('actions says which daily-limit refunds were paid before listing the steps', async t => {
+  const byId = await mountDemo(t, actionsDir, actionsBundle)
+  const details = byId('scenarios').children.find(node => node.children[0].textContent === '每日退款限额')
+  openDemoDetails(details)
+  const [, body] = details.children
+  assert.equal(demoExposedText(body.children[1]), '最终状态：已拒绝。')
+  assert.equal(demoExposedText(body.children[2]), '共申请 3 笔退款，已退 2 笔，共 20 元。第 3 笔未退款，原因：该账户每天最多退款 2 次。')
+  const approved = byId('scenarios').children.find(node => node.children[0].textContent === '退款审批')
+  openDemoDetails(approved)
+  assert.match(demoExposedText(approved.children[1].children[2]), /^运行号：/u)
+})
+
 test('actions renders all 13 scenarios in keyboard order with the exported plan and outcomes', async t => {
   const byId = await mountDemo(t, actionsDir, actionsBundle)
   const scenarios = byId('scenarios').children
@@ -1957,7 +1969,7 @@ test('watch renders both cost tables and the daily comparison flags with their n
   ])
 
   const [{ children: [comparison, table] }] = byId('report').children
-  assert.equal(comparison.textContent, '与前一天比较：变慢、失败变多、费用上涨。')
+  assert.equal(comparison.textContent, '与前一天比较：变慢、成功率下降、费用上涨。')
   assertDemoTable(table, '日报指标', ['指标', '2026 年 11 月 28 日', '2026 年 11 月 27 日'], [
     ['调用数', '5', '200'], ['延迟 p95（毫秒）', '2600', '1687'], ['成功率', '40.00%', '92.50%'],
     ['费用', '80.1425 元', '36.5428 元'], ['输入 token', '50', '2374'], ['输出 token', '20020', '7567'],
