@@ -571,10 +571,10 @@ async function openCatalogDialog(t, id) {
 
 for (const [id, href, ...currentFacts] of [
   ['support-answer-check', '/answer-check-demo/index.html', '40 道虚构题，两个规则客服分别通过 10 题和 23 题'],
-  ['support-memory', '/memory-demo/index.html', '71 项源码测试'],
-  ['agent-watch', '/watch-demo/index.html', '91 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
-  ['support-actions', '/actions-demo/index.html', '72 项源码测试，网页回放 13 个场景'],
-  ['kb-retrieval-eval', '/retrieval-demo/index.html', '56 项源码测试', '6 篇文章、40 道原题和 8 道留出题、18 种基础设置'],
+  ['support-memory', '/memory-demo/index.html', '77 项源码测试'],
+  ['agent-watch', '/watch-demo/index.html', '97 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
+  ['support-actions', '/actions-demo/index.html', '80 项源码测试，网页回放 13 个场景'],
+  ['kb-retrieval-eval', '/retrieval-demo/index.html', '61 项源码测试', '6 篇文章、40 道原题和 8 道留出题、18 种基础设置'],
   ['support-journey', '/journey-demo/index.html', '9 个离线场景'],
 ]) {
   test(`personal project dialog links to the bundled demo and public repository: ${id}`, async t => {
@@ -787,17 +787,17 @@ test('actions bundle is identical to the pinned supportactions demo export', () 
 
 test('retrieval bundle matches the pinned kbeval export and expanded evaluation', () => {
   const { source, ...data } = retrievalBundle
-  assert.deepEqual(source, { repo: 'kb-retrieval-eval', commit: '023bb30' })
+  assert.deepEqual(source, { repo: 'kb-retrieval-eval', commit: 'a5f080b' })
   // Digest of the public chunk text from export and the data from eval --expand at that revision.
   assert.equal(createHash('sha256').update(JSON.stringify(data)).digest('hex'),
-    'b7fbf294b89cdeeb280226ba66986dde8e694e9f132a9f8451f95413f9c2fd9e')
+    '081dd27b345f33c65db8ec066fd033d5ee9763dd2acaacbe9f9ffbc6e968a13a')
 })
 
 test('journey bundle preserves the pinned export and supplies its retrieved policy passages', () => {
   const { source, passages, ...data } = readBundle(journeyDir)
-  assert.deepEqual(source, { repo: 'support-journey', commit: '06c86d3' })
+  assert.deepEqual(source, { repo: 'support-journey', commit: 'e56b7fe' })
   assert.equal(createHash('sha256').update(JSON.stringify(data)).digest('hex'),
-    'cfd2a9992cd1448cadfce48a4699f90a0b82e5b7f14b0a5a0ef3ad29ba329c34')
+    '15870878cf590570e936afaae9653102c37a8712c34caa9fe71397bdcc9ea430')
   const ids = new Set(data.scenarios.flatMap(scenario =>
     scenario.steps.flatMap(step => step.hits?.map(hit => hit.passage_id) ?? [])))
   assert.deepEqual(Object.keys(passages).sort(), [...ids].sort())
@@ -904,7 +904,7 @@ test('answer-check agreement totals and rates match the paired verdicts', () => 
 
 test('answer-check bundle totals match both saved report summaries', () => {
   const { cases, bots } = answerCheckBundle
-  assert.deepEqual(answerCheckBundle.source, { repo: 'support-answer-check', commit: 'cbd77e2' })
+  assert.deepEqual(answerCheckBundle.source, { repo: 'support-answer-check', commit: 'c0a0320' })
   const caseIds = cases.map(item => item.id).sort()
   assert.equal(caseIds.length, 40)
   assert.equal(new Set(caseIds).size, caseIds.length)

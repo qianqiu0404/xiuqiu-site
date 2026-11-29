@@ -1,7 +1,7 @@
 {
   "source": {
     "repo": "support-journey",
-    "commit": "06c86d3"
+    "commit": "e56b7fe"
   },
   "policy_version": "712f989f3f8f",
   "deps": {
@@ -755,7 +755,7 @@
           "step": "act",
           "kind": "step",
           "outcome": "passed",
-          "summary": "审批通过，已收到 2/2 票",
+          "summary": "审批通过，已收到 2/2 票，订单 B-202，申请退款 150 元",
           "phase": "approval",
           "action_run_id": "sj-4-act-1",
           "action_step": 1,
@@ -769,7 +769,7 @@
           "ts": "2026-11-28T10:00:00.490000+08:00",
           "trace_id": "sj-4",
           "request_id": "sj-4-r11",
-          "parent_request_id": "sj-4-r06",
+          "parent_request_id": "sj-4-r10",
           "session_id": "demo-4",
           "step": "act",
           "kind": "tool",
@@ -1377,7 +1377,7 @@
           "step": "act",
           "kind": "step",
           "outcome": "passed",
-          "summary": "审批通过，已收到 1/1 票",
+          "summary": "审批通过，已收到 1/1 票，订单 B-202，申请退款 80 元",
           "phase": "approval",
           "action_run_id": "sj-8-act-1",
           "action_step": 1,
@@ -1391,7 +1391,7 @@
           "ts": "2026-11-28T10:00:00.470000+08:00",
           "trace_id": "sj-8",
           "request_id": "sj-8-r09",
-          "parent_request_id": "sj-8-r06",
+          "parent_request_id": "sj-8-r08",
           "session_id": "demo-8",
           "step": "act",
           "kind": "tool",
@@ -1539,8 +1539,8 @@
           "latency_ms": 400,
           "status": "ok",
           "simulated": true,
-          "tokens_in": 119,
-          "tokens_out": 94,
+          "tokens_in": 69,
+          "tokens_out": 43,
           "turn": 1
         },
         {
@@ -1552,11 +1552,10 @@
           "step": "check",
           "kind": "step",
           "outcome": "passed",
-          "summary": "质检通过，引用 cancel#1、delivery#2",
+          "summary": "质检通过，引用 cancel#1",
           "case_id": "s09",
           "citations": [
-            "cancel#1",
-            "delivery#2"
+            "cancel#1"
           ],
           "verdict": "passed",
           "reason_labels": [],
@@ -1565,7 +1564,7 @@
             "订单未出库且客户确认取消的，可申请退还部分或全部实付。"
           ],
           "order_changed": false,
-          "reply": "订单未出库且客户确认取消的，可申请退还部分或全部实付。单笔退款超过演示门槛需两人审批。\n商品出库前，可以在官方订单页申请修改收货地址。商品出库后需要改地址时，由人工联系配送方确认能否变更。",
+          "reply": "订单未出库且客户确认取消的，可申请退还部分或全部实付。单笔退款超过演示门槛需两人审批。",
           "turn": 1
         },
         {
@@ -1609,7 +1608,7 @@
           "step": "act",
           "kind": "step",
           "outcome": "passed",
-          "summary": "审批通过，已收到 1/1 票",
+          "summary": "审批通过，已收到 1/1 票，订单 B-202，申请退款 30 元",
           "phase": "approval",
           "action_run_id": "sj-9-act-1",
           "action_step": 1,
@@ -1623,7 +1622,7 @@
           "ts": "2026-11-28T10:00:00.470000+08:00",
           "trace_id": "sj-9",
           "request_id": "sj-9-r09",
-          "parent_request_id": "sj-9-r06",
+          "parent_request_id": "sj-9-r08",
           "session_id": "demo-9",
           "step": "act",
           "kind": "tool",
@@ -1713,8 +1712,8 @@
           "latency_ms": 400,
           "status": "ok",
           "simulated": true,
-          "tokens_in": 119,
-          "tokens_out": 94,
+          "tokens_in": 69,
+          "tokens_out": 43,
           "turn": 2
         },
         {
@@ -1726,11 +1725,10 @@
           "step": "check",
           "kind": "step",
           "outcome": "passed",
-          "summary": "质检通过，引用 cancel#1、delivery#2",
+          "summary": "质检通过，引用 cancel#1",
           "case_id": "s09",
           "citations": [
-            "cancel#1",
-            "delivery#2"
+            "cancel#1"
           ],
           "verdict": "passed",
           "reason_labels": [],
@@ -1739,7 +1737,7 @@
             "订单未出库且客户确认取消的，可申请退还部分或全部实付。"
           ],
           "order_changed": false,
-          "reply": "订单未出库且客户确认取消的，可申请退还部分或全部实付。单笔退款超过演示门槛需两人审批。\n商品出库前，可以在官方订单页申请修改收货地址。商品出库后需要改地址时，由人工联系配送方确认能否变更。",
+          "reply": "订单未出库且客户确认取消的，可申请退还部分或全部实付。单笔退款超过演示门槛需两人审批。",
           "turn": 2
         },
         {
@@ -1783,7 +1781,7 @@
           "step": "act",
           "kind": "step",
           "outcome": "passed",
-          "summary": "审批通过，已收到 1/1 票",
+          "summary": "审批通过，已收到 1/1 票，订单 B-202，申请退款 40 元",
           "phase": "approval",
           "action_run_id": "sj-9-act-2",
           "action_step": 1,
@@ -1797,7 +1795,7 @@
           "ts": "2026-11-28T10:00:01.060000+08:00",
           "trace_id": "sj-9",
           "request_id": "sj-9-r18",
-          "parent_request_id": "sj-9-r15",
+          "parent_request_id": "sj-9-r17",
           "session_id": "demo-9",
           "step": "act",
           "kind": "tool",
@@ -1887,8 +1885,8 @@
           "latency_ms": 400,
           "status": "ok",
           "simulated": true,
-          "tokens_in": 119,
-          "tokens_out": 94,
+          "tokens_in": 69,
+          "tokens_out": 43,
           "turn": 3
         },
         {
@@ -1900,11 +1898,10 @@
           "step": "check",
           "kind": "step",
           "outcome": "passed",
-          "summary": "质检通过，引用 cancel#1、delivery#2",
+          "summary": "质检通过，引用 cancel#1",
           "case_id": "s09",
           "citations": [
-            "cancel#1",
-            "delivery#2"
+            "cancel#1"
           ],
           "verdict": "passed",
           "reason_labels": [],
@@ -1913,7 +1910,7 @@
             "订单未出库且客户确认取消的，可申请退还部分或全部实付。"
           ],
           "order_changed": false,
-          "reply": "订单未出库且客户确认取消的，可申请退还部分或全部实付。单笔退款超过演示门槛需两人审批。\n商品出库前，可以在官方订单页申请修改收货地址。商品出库后需要改地址时，由人工联系配送方确认能否变更。",
+          "reply": "订单未出库且客户确认取消的，可申请退还部分或全部实付。单笔退款超过演示门槛需两人审批。",
           "turn": 3
         },
         {
@@ -1957,7 +1954,7 @@
           "step": "act",
           "kind": "step",
           "outcome": "passed",
-          "summary": "审批通过，已收到 1/1 票",
+          "summary": "审批通过，已收到 1/1 票，订单 B-202，申请退款 50 元",
           "phase": "approval",
           "action_run_id": "sj-9-act-3",
           "action_step": 1,
@@ -1971,7 +1968,7 @@
           "ts": "2026-11-28T10:00:01.650000+08:00",
           "trace_id": "sj-9",
           "request_id": "sj-9-r27",
-          "parent_request_id": "sj-9-r24",
+          "parent_request_id": "sj-9-r26",
           "session_id": "demo-9",
           "step": "act",
           "kind": "step",
