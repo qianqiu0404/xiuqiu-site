@@ -904,7 +904,7 @@ test('answer-check agreement totals and rates match the paired verdicts', () => 
 
 test('answer-check bundle totals match both saved report summaries', () => {
   const { cases, bots } = answerCheckBundle
-  assert.deepEqual(answerCheckBundle.source, { repo: 'support-answer-check', commit: 'b385683' })
+  assert.deepEqual(answerCheckBundle.source, { repo: 'support-answer-check', commit: '55fc2d7' })
   const caseIds = cases.map(item => item.id).sort()
   assert.equal(caseIds.length, 40)
   assert.equal(new Set(caseIds).size, caseIds.length)
@@ -2257,6 +2257,44 @@ test('watch announces equal-count changes and tabs from the filter to the first 
   assert.ok(root.activeElement === firstRecovery.children[0], 'Tab 应聚焦第一条恢复记录')
 })
 
+test('answer-check shows the recorded local real-model run and lets the reader browse its answers', async t => {
+  const real = answerCheckBundle.real_model
+  const agreed = ({ confusion }) => confusion.both_fail + confusion.both_pass
+  // The home card and the repo README quote these numbers; keep them tied to the replayed reports.
+  assert.deepEqual([real.first_summary.pass, real.report.summary.pass, real.heldout_summary.pass, real.heldout_summary.total,
+    agreed(real.agree), agreed(real.judged_agree)], [7, 28, 12, 12, 34, 38])
+  assert.equal(real.answers.length, answerCheckBundle.cases.length)
+  assert.deepEqual(real.answers.map(answer => answer.case_id), answerCheckBundle.cases.map(item => item.id))
+
+  const byId = await mountDemo(t, answerCheckDir, answerCheckBundle)
+  assert.equal(byId('real-model-section').hidden, false)
+  const text = demoExposedText(byId('real-model'))
+  for (const fragment of ['第一次只通过 7 题', '24 题把提示词里的示例格式照抄', '16 题本能直接回答却转了人工',
+    '改了提示词之后通过 28 题', '12 道没参与调整的题只跑了一次，通过 12 题', '结论一致 34 条', '一致 38 条', '第二意见']) {
+    assert.ok(text.includes(fragment), fragment)
+  }
+
+  const bot = byId('bot')
+  const root = demoAncestors(bot).at(-1)
+  bot.focus()
+  pressDemoKey(root, 'ArrowDown')
+  pressDemoKey(root, 'ArrowDown')
+  assert.equal(bot.value, 'qwen-local')
+  assert.match(byId('result-count').textContent, /^本地开源模型（真实），全部判定，全部类别。找到 40 道题。$/u)
+  const first = byId('cases').children[0]
+  openDemoDetails(first)
+  const answer = visibleDemoElements(first).find(node => node.className === 'answer')
+  assert.equal(demoExposedText(answer), real.answers[0].answer)
+})
+
+test('answer-check hides the real-model section when the export has no recording', async t => {
+  const bundle = structuredClone(answerCheckBundle)
+  delete bundle.real_model
+  const byId = await mountDemo(t, answerCheckDir, bundle)
+  assert.equal(byId('real-model-section').hidden, true)
+  assert.deepEqual(byId('bot').children.map(option => option.value), ['naive', 'careful'])
+})
+
 test('answer-check page renders report scores and responds to the disagreement control', async t => {
   const byId = await mountDemo(t, answerCheckDir, answerCheckBundle)
   const bot = byId('bot')
@@ -2299,7 +2337,8 @@ test('answer-check page renders report scores and responds to the disagreement c
     const naive = cards.find(card => card.children[0].textContent === '单段客服')
     assert.equal(naive.children.find(child => child.className === 'score').textContent,
       '40 题中，10 题通过，30 题不通过。')
-    assert.deepEqual(bot.children.map(option => [option.value, demoExposedText(option)]), Object.entries(botNames))
+    assert.deepEqual(bot.children.map(option => [option.value, demoExposedText(option)]),
+      [...Object.entries(botNames), ['qwen-local', '本地开源模型（真实）']])
     assert.deepEqual(byId('agreement').children.map(card => demoExposedText(card.children[0])), Object.values(botNames))
   })
 
