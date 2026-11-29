@@ -571,10 +571,10 @@ async function openCatalogDialog(t, id) {
 
 for (const [id, href, ...currentFacts] of [
   ['support-answer-check', '/answer-check-demo/index.html', '40 道虚构题，两个规则客服分别通过 10 题和 23 题'],
-  ['support-memory', '/memory-demo/index.html', '77 项源码测试'],
-  ['agent-watch', '/watch-demo/index.html', '97 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
-  ['support-actions', '/actions-demo/index.html', '80 项源码测试，网页回放 13 个场景'],
-  ['kb-retrieval-eval', '/retrieval-demo/index.html', '61 项源码测试', '6 篇文章、40 道原题和 8 道留出题、18 种基础设置'],
+  ['support-memory', '/memory-demo/index.html', '86 项源码测试'],
+  ['agent-watch', '/watch-demo/index.html', '100 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
+  ['support-actions', '/actions-demo/index.html', '84 项源码测试，网页回放 13 个场景'],
+  ['kb-retrieval-eval', '/retrieval-demo/index.html', '68 项源码测试', '6 篇文章、40 道原题和 8 道留出题、18 种基础设置'],
   ['support-journey', '/journey-demo/index.html', '9 个离线场景'],
 ]) {
   test(`personal project dialog links to the bundled demo and public repository: ${id}`, async t => {
@@ -795,9 +795,9 @@ test('retrieval bundle matches the pinned kbeval export and expanded evaluation'
 
 test('journey bundle preserves the pinned export and supplies its retrieved policy passages', () => {
   const { source, passages, ...data } = readBundle(journeyDir)
-  assert.deepEqual(source, { repo: 'support-journey', commit: 'e56b7fe' })
+  assert.deepEqual(source, { repo: 'support-journey', commit: '9f4ddc6' })
   assert.equal(createHash('sha256').update(JSON.stringify(data)).digest('hex'),
-    '15870878cf590570e936afaae9653102c37a8712c34caa9fe71397bdcc9ea430')
+    '48b41f0633f2b1684c5a7ff1fd18575accf5cd0cddb279e2b607a7acd2323c7c')
   const ids = new Set(data.scenarios.flatMap(scenario =>
     scenario.steps.flatMap(step => step.hits?.map(hit => hit.passage_id) ?? [])))
   assert.deepEqual(Object.keys(passages).sort(), [...ids].sort())
@@ -904,7 +904,7 @@ test('answer-check agreement totals and rates match the paired verdicts', () => 
 
 test('answer-check bundle totals match both saved report summaries', () => {
   const { cases, bots } = answerCheckBundle
-  assert.deepEqual(answerCheckBundle.source, { repo: 'support-answer-check', commit: 'c0a0320' })
+  assert.deepEqual(answerCheckBundle.source, { repo: 'support-answer-check', commit: 'b385683' })
   const caseIds = cases.map(item => item.id).sort()
   assert.equal(caseIds.length, 40)
   assert.equal(new Set(caseIds).size, caseIds.length)
@@ -1472,7 +1472,7 @@ test('journey reads out approval, blocks, monitoring and effects in the order th
   assert.match(pick(1), /改址成功，新地址已记录.*地址字段已变更/u)
   assert.match(pick(2), /质检拦截，草稿未引用政策.*办理.*未运行.*没有退款/u)
   assert.match(pick(3), /质检拦截，引用不在本轮检索结果中.*没有退款/u)
-  assert.match(pick(4), /检索.*取消订单与退款.*订单未出库且客户确认取消的.*起草.*已核对.*0 票，共需 2 票.*1 票，共需 2 票.*同一人重复批准.*1 票，共需 2 票.*2 票，共需 2 票.*退款成功，已退 150 元.*监控已检查，无告警.*答复依据.*允许办理.*实际办成.*已退 1 笔，共 150 元/u)
+  assert.match(pick(4), /检索.*取消订单与退款.*订单未出库且客户确认取消的.*起草.*已核对.*0 票，共需 2 票.*1 票，共需 2 票.*同一人重复批准.*1 票，共需 2 票.*2 票，共需 2 票.*退款成功，已退 150 元.*监控已检查模型调用，没有触发告警.*答复依据.*允许办理.*实际办成.*已退 1 笔，共 150 元/u)
   assert.match(pick(9), /允许办理：批准了 3 笔退款，每笔都审批通过。.*实际办成：.*实际退了 2 笔，共 70 元/u)
   assert.match(pick(5), /查单成功，发现可疑指令.*拒绝办理，参数来自带可疑指令的工具结果.*没有退款/u)
   assert.match(pick(6), /答复成功，耗时超标.*第 1 轮生成答复草稿用了 9 秒，超过 3 秒的提醒门槛/u)

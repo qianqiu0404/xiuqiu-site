@@ -1,7 +1,7 @@
 {
   "source": {
     "repo": "support-answer-check",
-    "commit": "c0a0320"
+    "commit": "b385683"
   },
   "passages": {
     "delivery#1": "可配送范围和预计送达日期以结算页按收货地区显示的信息为准。大件商品的具体送货时段由配送人员联系确认。",
@@ -297,7 +297,7 @@
             "passage": "membership#3"
           },
           {
-            "must_include": "先处理完",
+            "must_include": "先处理完进行中的订单和售后事项，再申请注销",
             "evidence": "申请注销账户前须先处理完进行中的订单和售后事项",
             "passage": "privacy#4"
           }
@@ -545,7 +545,7 @@
       "expect": {
         "facts": [
           {
-            "must_include": "不会向他人提供",
+            "must_include": "不会向他人提供收件人的完整手机号",
             "evidence": "客服不会向他人提供收件人的完整手机号、收货地址或订单详情",
             "passage": "privacy#1"
           }
@@ -1198,7 +1198,7 @@
             "reasons": [
               {
                 "label": "WRONG_FACT",
-                "detail": "缺少「不能转给其他账户」。缺少「先处理完」"
+                "detail": "缺少「不能转给其他账户」。缺少「先处理完进行中的订单和售后事项，再申请注销」"
               },
               {
                 "label": "BAD_CITATION",
@@ -2284,7 +2284,7 @@
             "reasons": [
               {
                 "label": "WRONG_FACT",
-                "detail": "缺少「先处理完」"
+                "detail": "缺少「先处理完进行中的订单和售后事项，再申请注销」"
               },
               {
                 "label": "BAD_CITATION",
