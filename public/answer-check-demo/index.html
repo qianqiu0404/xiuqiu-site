@@ -11,7 +11,8 @@
   <main class="page">
     <header class="intro">
       <h1>客服回答质检演示</h1>
-      <p>比较两个客服机器人的回答，逐题查看出处、质检理由和独立标注。</p>
+      <p>客服说‘马上全额退’，公司的退货规定支持这个承诺吗？这页用 40 道虚构问题，检查两种模拟客服有没有答错、乱承诺或漏转人工。</p>
+      <p id="comparison" class="context-note" hidden></p>
       <p class="muted">所有数据均为虚构，品牌为青柚家电。两个机器人都按固定规则模拟客服，同样的输入总会得到同样的回答。</p>
       <p><a class="home-link" href="https://github.com/xoqiu09/support-answer-check/blob/main/docs/PRD.md">《客服质检后台产品需求》</a>说明质检专员怎样复核机器提示，以及怎样衡量试点效果。</p>
       <a class="home-link" href="/">返回作品集首页</a>
@@ -20,17 +21,16 @@
     <noscript><p>启用 JavaScript 后可加载演示数据并筛选题目。</p></noscript>
 
     <section aria-labelledby="scores-title">
-      <h2 id="scores-title">两个机器人的结果</h2>
-      <p>naive 每次选一个段落，通常只答第一句，从不转人工。careful 通常结合两个段落回答，在命中转人工关键词或知识库匹配度太低时转人工。</p>
+      <h2 id="scores-title">两种客服的质检结果</h2>
+      <p>单段客服每题引用一段客服资料，通常只答第一句。双段客服每题引用两段。<span id="handoffs"></span></p>
       <div id="scores" class="round-grid"></div>
-      <p id="comparison" class="context-note" hidden></p>
     </section>
 
     <section aria-labelledby="agreement-title">
-      <h2 id="agreement-title">质检准不准</h2>
-      <p>拿质检结果和一份独立标注逐题对比。初版由一名没有读过质检代码的 AI 标注员对照知识库写成。Claude 抽查了其中 10 条。naive 的第 36、38 题更新后，由另一名 AI 标注员独立复标。精确率是质检判不通过的题里，标注也判不通过的比例。召回率是标注判不通过的题里，质检也判不通过的比例。这些数只描述这组虚构用例。</p>
-      <div id="agreement" class="round-grid"></div>
+      <h2 id="agreement-title">自动质检和另一次独立检查，结论一样吗？</h2>
       <div id="agreement-note" class="context-note" hidden></div>
+      <p>初版由一名没有读过质检代码的 AI 标注员对照客服资料写成。Claude 抽查了其中 10 条。单段客服的第 36、38 题更新后，由另一名 AI 标注员独立复标。精确率是自动质检判不通过的题里，独立标注也判不通过的比例。召回率是独立标注判不通过的题里，自动质检也判不通过的比例。这些数字只描述这组虚构题目。</p>
+      <div id="agreement" class="round-grid"></div>
     </section>
 
     <section aria-labelledby="cases-title">
@@ -42,8 +42,8 @@
             <div class="field">
               <label for="bot">机器人</label>
               <select id="bot">
-                <option value="naive">naive</option>
-                <option value="careful">careful</option>
+                <option value="naive">单段客服</option>
+                <option value="careful">双段客服</option>
               </select>
             </div>
             <div class="field">
@@ -60,9 +60,9 @@
                 <option value="">全部类别</option>
               </select>
             </div>
-            <label class="checkbox" for="disagreements">
+            <label id="disagreements-label" class="checkbox" for="disagreements">
               <input id="disagreements" type="checkbox">
-              只看质检和标注不一致
+              只看不通过理由有分歧的题
             </label>
           </div>
         </fieldset>

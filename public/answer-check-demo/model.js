@@ -20,6 +20,25 @@ export const CATEGORY_NAMES = Object.freeze({
 
 export const VERDICT_NAMES = Object.freeze({ pass: '通过', fail: '不通过' })
 
+const PASSAGE_NAMES = {
+  returns: '退货规定',
+  delivery: '配送',
+  install: '安装',
+  membership: '会员积分',
+  privacy: '隐私',
+  warranty: '保修',
+}
+
+export function caseLabel(id) {
+  return `第 ${Number(id.slice(1))} 题`
+}
+
+export function citationLabel(id) {
+  const [topic, section] = id.split('#')
+  const name = PASSAGE_NAMES[topic] ?? '客服资料'
+  return section ? `${name}，第 ${section} 段` : name
+}
+
 export function caseView(bundle, bot, item) {
   const { answers, report, labels } = bundle.bots[bot]
   const answer = answers.find(row => row.case_id === item.id)
@@ -66,6 +85,13 @@ export function compareReports(base, next) {
     if (previous === 'pass' && row.verdict === 'fail') regressed += 1
   }
   return { improved, regressed }
+}
+
+export function handoffSummary({ cases, bots }) {
+  const required = new Set(cases.filter(item => item.expect.needs_handoff).map(item => item.id))
+  const countHandoffs = ({ answers }) => answers.filter(({ case_id, handoff }) =>
+    handoff && required.has(case_id)).length
+  return { required: required.size, naive: countHandoffs(bots.naive), careful: countHandoffs(bots.careful) }
 }
 
 export function agreementView(bundle, bot) {

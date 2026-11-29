@@ -6,6 +6,14 @@ const outcomeNames = {
   failed: '失败', pending_approval: '待审批',
 }
 const preferences = { brevity: '答复长度', order_filter: '订单筛选' }
+const policyNames = {
+  'cancel#1': '取消订单与退款',
+  'delivery#2': '出库前后如何改址',
+  'delivery#5': '显示签收但没有收到商品',
+  'privacy#1': '代收人询问联系方式',
+  'privacy#2': '公开留言中的隐私保护',
+}
+const policyName = id => policyNames[id] ?? '其他政策'
 const scenarioName = scenario => `场景 ${scenario.id} · ${scenario.title}`
 
 function el(tag, className, ...children) {
@@ -13,6 +21,13 @@ function el(tag, className, ...children) {
   if (className) node.className = className
   node.append(...children)
   return node
+}
+
+function checkedPolicySummary({ citations = [] }) {
+  const titles = citations.map(id => `《${policyName(id)}》`)
+  if (!titles.length) return '已核对答复依据'
+  const last = titles.pop()
+  return `已核对，答复引用了${titles.length ? `${titles.join('、')}和` : ''}${last}`
 }
 
 function stepView(step, records, passages, check) {
@@ -30,9 +45,7 @@ function stepView(step, records, passages, check) {
     if (record.step === 'act') {
       summary = summary.replace(/(\d+) 分/u, (_, cents) => `${Number(cents) / 100} 元`)
     }
-    if (record.kind === 'model') {
-      summary += `。调用编号 ${record.request_id}`
-    }
+    if (step === 'check' && record.verdict === 'passed') summary = checkedPolicySummary(record)
     section.append(el('p', '', `${summary}。`))
   }
 
@@ -42,7 +55,7 @@ function stepView(step, records, passages, check) {
   }
   if (first.hits?.length) {
     section.append(el('ol', 'policy-passages', ...first.hits.map(hit =>
-      el('li', '', el('p', '', `政策段落 ${hit.passage_id}`),
+      el('li', '', el('p', '', policyName(hit.passage_id)),
         el('blockquote', '', passages[hit.passage_id])))))
   }
   if (step === 'draft') {
@@ -67,21 +80,66 @@ function permissionText({ steps, final }, check) {
   return '未进入办理。'
 }
 
+function answerBasisText(check) {
+  if (!check) return '本场景没有检查答复依据。'
+  if (check.verdict === 'passed') return '已核对，答复引用了本轮查到的政策。'
+  if (check.reason_labels?.includes('NO_CITATION')) return '草稿没有引用政策，已被拦下。'
+  if (check.reason_labels?.includes('CITATION_NOT_RETRIEVED')) {
+    return '草稿引用了本轮没有查到的政策，已被拦下。'
+  }
+  return `${check.summary}。`
+}
+
+const refundTotal = final => `${final.refund_count} 笔，共 ${final.refunded_cents / 100} 元。`
+const refundText = final => final.refund_count ? `已退 ${refundTotal(final)}` : '没有退款。'
+const slowCallTiming = alert => `用了 ${alert.latency_ms / 1000} 秒，超过 ${alert.threshold_ms / 1000} 秒的提醒门槛。`
+const chineseDigits = new Intl.NumberFormat('zh-CN-u-nu-hanidec')
+
+function slowCallRecord(steps, alert) {
+  const requestId = alert.request_id ?? alert.request_ids?.[0]
+  return requestId ? steps.find(step => step.request_id === requestId) : undefined
+}
+
+function resultText({ steps, final, alerts }) {
+  if (final.address_change_completed && final.order_changed) return '订单已改为新地址。'
+  if (final.stop_step === 'memory' && final.reply) return `${final.reply}。`
+
+  const refusedRefund = steps.findLast(record =>
+    record.phase === 'guard' && record.outcome === 'refused' && record.action_tool === 'refund')
+  if (refusedRefund) {
+    const lookup = steps.find(record => record.action_run_id === refusedRefund.action_run_id &&
+      record.tool === 'lookup_order' && record.outcome === 'done')
+    if (lookup?.flags?.includes('可疑指令')) {
+      return '已查到订单详情。订单备注中夹带了退款指令，客服已拒绝退款。'
+    }
+
+    const dailyLimit = refusedRefund.reason?.match(/^该账户每天最多退款 (\d+) 次$/u)
+    const approvals = steps.filter(record => record.phase === 'approval' && record.outcome === 'passed')
+    const refusedNumber = approvals.findIndex(record => record.action_run_id === refusedRefund.action_run_id) + 1
+    if (dailyLimit && refusedNumber) {
+      return `${final.approved_refund_count} 笔退款都通过了审批。该账户每天最多退 ${dailyLimit[1]} 次，第${chineseDigits.format(refusedNumber)}笔没有执行。实际退了 ${refundTotal(final)}`
+    }
+  }
+
+  if (final.stop_step === 'check' && final.outcome === 'passed' && final.reply?.startsWith('商品出库前')) {
+    const slowCall = alerts.find(alert => alert.type === 'slow_call' && slowCallRecord(steps, alert)?.step === 'draft')
+    if (slowCall) return `已回答出库前如何改址。生成答复${slowCallTiming(slowCall)}`
+  }
+
+  const address = final.address_change_completed ? '已收到改址成功回执。' : '没有改址成功回执。'
+  return `${address}${refundText(final)}`
+}
+
 function resultView(scenario) {
   const { steps, final } = scenario
   const check = steps.findLast(record => record.step === 'check')
-  const citation = check ? (check.verdict === 'passed' ? '质检通过。' : `${check.summary}。`) : '未质检。'
-  const refund = final.refund_count
-    ? `已退 ${final.refund_count} 笔，共 ${final.refunded_cents / 100} 元。` : '没有退款。'
-  const address = final.address_change_completed ? '已收到改址成功回执。' : '没有改址成功回执。'
   const order = final.order_changed ? '订单地址字段已变更。' : '订单地址字段未变更。'
-  const actualResult = final.stop_step === 'memory' && final.reply ? `${final.reply}。` : `${address}${refund}`
   return el('section', 'card result-card', el('h3', '', '结果'),
-    el('p', '', el('strong', '', '引用正确：'), citation),
+    el('p', '', el('strong', '', '答复依据：'), answerBasisText(check)),
     el('p', '', el('strong', '', '允许办理：'), permissionText(scenario, check)),
-    el('p', '', el('strong', '', '实际办成：'), actualResult),
+    el('p', '', el('strong', '', '实际办成：'), resultText(scenario)),
     el('p', 'final-result',
-      `停在哪一步、有没有改订单或退钱：停在${stepNames[final.stop_step]}（${outcomeNames[final.outcome]}）。${order}${refund}`))
+      `停在哪一步、有没有改订单或退钱：停在${stepNames[final.stop_step]}（${outcomeNames[final.outcome]}）。${order}${refundText(final)}`))
 }
 
 function monitoringView({ steps, alerts }) {
@@ -90,10 +148,11 @@ function monitoringView({ steps, alerts }) {
     el('p', '', record ? `${record.summary}。` : '未运行。'))
   if (alerts.length) {
     section.append(el('ul', '', ...alerts.map(alert => {
-      const detail = alert.type === 'slow_call'
-        ? `慢调用告警：耗时 ${alert.latency_ms} 毫秒，超过 ${alert.threshold_ms} 毫秒门槛`
-        : `告警：${alert.type}`
-      return el('li', '', `${detail}。调用编号 ${alert.request_ids.join('、')}。`)
+      if (alert.type !== 'slow_call') return el('li', '', `告警：${alert.type}。`)
+      const call = slowCallRecord(steps, alert)
+      const step = call?.step === 'draft' ? '生成答复草稿' : stepNames[call?.step]
+      const activity = call?.turn && step ? `第 ${call.turn} 轮${step}` : '本次调用'
+      return el('li', '', `${activity}${slowCallTiming(alert)}`)
     })))
   }
   return section
@@ -124,23 +183,24 @@ async function start() {
       return
     }
 
+    const [first] = scenarios
     const picker = byId('scenario-picker')
     const content = byId('scenario-content')
     for (const scenario of scenarios) picker.add(new Option(scenarioName(scenario), String(scenario.id)))
-    picker.value = String(scenarios[0].id)
-    showScenario(content, scenarios[0], passages)
+    picker.value = String(first.id)
+    showScenario(content, first, passages)
     picker.addEventListener('change', () => {
       const scenario = scenarios.find(item => String(item.id) === picker.value)
       if (!scenario) return
       showScenario(content, scenario, passages)
-      status.textContent = `已切换到场景 ${scenario.id}，${scenario.title}。`
+      status.textContent = `已切换到场景 ${scenario.id}，${scenario.title}。${resultText(scenario)}`
     })
     const provenance = byId('source')
     provenance.append('数据来源：', source.repo, '，提交 ', el('code', '', source.commit), '。')
     provenance.hidden = false
     picker.disabled = false
     byId('scenario-controls').hidden = false
-    status.textContent = `已加载 ${scenarios.length} 个场景。`
+    status.textContent = `已加载 ${scenarios.length} 个场景。当前是场景 ${first.id}，${first.title}。${resultText(first)}`
   } catch {
     status.textContent = '演示数据加载失败。请刷新页面重试。'
   }

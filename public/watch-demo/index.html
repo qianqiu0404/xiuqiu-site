@@ -12,8 +12,8 @@
   <main class="page">
     <header class="intro">
       <h1>AI 调用监测演示</h1>
-      <p>按用户和模型看调用量与延迟，再用请求编号从告警找到对应的调用记录。</p>
-      <p class="muted">所有调用和告警均为虚构示例，用户以代号显示。</p>
+      <p>AI 没有按时回答，怎么查出是哪几次出了问题？在 11 月 27 日的虚构示例里，模型 A 连续两次超时，第三次成功了。</p>
+      <p class="muted">在“告警与恢复记录”里展开第一条，可以核对这两次超时。用户都用代号表示。</p>
       <a class="home-link" href="/">返回作品集首页</a>
     </header>
 
@@ -22,13 +22,13 @@
     <section aria-labelledby="overview-title">
       <h2 id="overview-title">调用汇总</h2>
       <p id="overview-status" class="result-count" aria-live="polite" aria-atomic="true"></p>
-      <p>延迟只统计成功的调用。p50 和 p95 分别是第 50 和第 95 百分位。</p>
+      <p>汇总表和日报只用成功的请求计算等待时间。单条超时记录也会显示它等了多久。p50 表示约一半成功请求在这个时间内完成，p95 表示约百分之九十五在这个时间内完成。输入和输出用 token 计数，这是模型计算文字用量的单位。</p>
       <div id="overview"></div>
     </section>
 
     <section aria-labelledby="cost-title">
       <h2 id="cost-title">费用</h2>
-      <p>金额以虚构的元计，未定价的调用不计入费用。</p>
+      <p>费用使用虚构价格，未定价的调用不计入费用。两张表是同一批调用的两种分法。本例按用户合计和按模型合计，相差万分之一元。</p>
       <div id="cost"></div>
     </section>
 
@@ -55,7 +55,8 @@
     </section>
 
     <section aria-labelledby="verification-title">
-      <h2 id="verification-title">怎么验证的</h2>
+      <h2 id="verification-title">源码里的验证方法</h2>
+      <p>在本页展开事件，可以按请求编号核对附带的调用记录。下面列的是检查程序时使用的方法，页尾有源码和测试链接。</p>
       <ul>
         <li>交错输入两个模型的超时记录，核对独立计数、连续超时告警和成功后的恢复事件。</li>
         <li>核对用量刚好达到预算时没有告警，超额才提醒，同一用户当天只提醒一次。</li>

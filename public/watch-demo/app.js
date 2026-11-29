@@ -18,6 +18,11 @@ const metrics = [
   ['tokens_out', '输出 token'],
 ]
 const statusNames = { ok: '成功', timeout: '超时', error: '错误' }
+const displayNames = new Map([
+  ['model-a', '模型 A'], ['model-b', '模型 B'],
+  ['user-1', '用户 1'], ['user-2', '用户 2'], ['user-3', '用户 3'],
+])
+const displayName = id => displayNames.get(id) ?? id
 const formatCost = value => typeof value === 'number' ? `${value.toFixed(4)} 元` : (value ?? '无数据')
 const reportMetrics = [
   ['calls', '调用数'],
@@ -42,7 +47,7 @@ function tableHeader(scope, label) {
   return header
 }
 
-function summaryTable(title, groups, tableMetrics = metrics, columnLabel = String) {
+function summaryTable(title, groups, tableMetrics = metrics, columnLabel = displayName) {
   const entries = Object.entries(groups)
   const head = el('tr', '', tableHeader('col', '指标'), ...entries.map(([id]) => tableHeader('col', columnLabel(id))))
   const rows = tableMetrics.map(([key, label, format = String]) =>
@@ -57,8 +62,8 @@ function costTable(title, groupName, groups, showUnpricedModels = false) {
   const headers = [tableHeader('col', groupName), tableHeader('col', '费用')]
   if (showUnpricedModels) headers.push(tableHeader('col', '未定价模型'))
   const rows = entries.map(([name, stats]) => {
-    const row = el('tr', '', tableHeader('row', name), el('td', '', formatCost(stats.cost)))
-    if (showUnpricedModels) row.append(el('td', '', stats.unpriced_models?.join('、') || '无'))
+    const row = el('tr', '', tableHeader('row', displayName(name)), el('td', '', formatCost(stats.cost)))
+    if (showUnpricedModels) row.append(el('td', '', stats.unpriced_models?.map(displayName).join('、') || '无'))
     return row
   })
   return el('table', 'card usage-table', el('caption', '', title),
@@ -78,8 +83,8 @@ function reportView(report) {
 function traceRecord(record) {
   const fields = [
     ['时间', timestamp(record.ts)],
-    ['用户', record.user],
-    ['模型', record.model],
+    ['用户', displayName(record.user)],
+    ['模型', displayName(record.model)],
     ['状态', statusNames[record.status]],
     ['延迟（毫秒）', record.latency_ms],
     ['输入 token', record.tokens_in],
@@ -92,14 +97,14 @@ function traceRecord(record) {
 
 function alertDetails(alert) {
   const summary = el('summary', '', el('span', 'case-id', ALERT_NAMES[alert.type]),
-    `，${alert.model ?? alert.user}，`, timestamp(alert.ts))
+    `，${displayName(alert.model ?? alert.user)}，`, timestamp(alert.ts))
   const details = el('details', 'card case', summary)
   const body = el('div', 'case-body')
   if (alert.type === 'budget_exceeded') {
     body.append(el('p', '', calendarDate(alert.date), `累计使用 ${alert.tokens} token，当日预算为 ${alert.budget} token。`))
   }
   const recordsById = new Map(alert.records.map(record => [record.request_id, record]))
-  body.append(el('h3', '', '按请求编号查到的调用记录'),
+  body.append(el('h3', '', summary.textContent, '。对应的调用记录'),
     el('ul', 'trace-records', ...alert.request_ids.map(id => traceRecord(recordsById.get(id)))))
   details.append(body)
   return details

@@ -1,12 +1,15 @@
 import {
-  agreementView, CATEGORY_NAMES, compareReports, filterCases, LABEL_NAMES, VERDICT_NAMES,
+  agreementView, caseLabel, CATEGORY_NAMES, citationLabel, compareReports, filterCases, handoffSummary, LABEL_NAMES, VERDICT_NAMES,
 } from './model.js'
+
+const BOT_NAMES = { naive: '单段客服', careful: '双段客服' }
 
 const byId = id => document.getElementById(id)
 const botSelect = byId('bot')
 const verdictSelect = byId('verdict')
 const categorySelect = byId('category')
 const disagreements = byId('disagreements')
+const disagreementsLabel = byId('disagreements-label').textContent.trim()
 const resultCount = byId('result-count')
 let renderedCases = new Map()
 
@@ -23,7 +26,7 @@ function facts(items) {
 }
 
 function scoreCard(bot, { total, pass, by_reason: counts }) {
-  return el('article', 'card round', el('h3', '', bot),
+  return el('article', 'card round', el('h3', '', BOT_NAMES[bot]),
     el('p', 'score', `${total} 题中，`, el('strong', '', pass), ` 题通过，${total - pass} 题不通过。`),
     el('p', 'muted', '同一道题可能计入多项原因。'),
     facts(Object.entries(LABEL_NAMES).map(([code, name]) => [name, counts[code]])))
@@ -34,7 +37,7 @@ function percent(value) {
 }
 
 function agreementCard(bot, { confusion, precision, recall }) {
-  return el('article', 'card round', el('h3', '', bot), facts([
+  return el('article', 'card round', el('h3', '', BOT_NAMES[bot]), facts([
     ['两边都判不通过', confusion.both_fail],
     ['只有质检判不通过', confusion.checker_only_fail],
     ['只有标注判不通过', confusion.labels_only_fail],
@@ -45,11 +48,15 @@ function agreementCard(bot, { confusion, precision, recall }) {
 }
 
 function caseDetails(item) {
-  const summary = el('summary', '', el('span', 'case-id', item.id), `，${item.question}`,
-    el('span', 'case-meta', `${item.categoryName} · 质检${VERDICT_NAMES[item.check.verdict]}`))
+  const number = caseLabel(item.id)
+  const checkVerdict = VERDICT_NAMES[item.check.verdict]
+  const labelVerdict = VERDICT_NAMES[item.label.verdict]
+  const question = /[。！？!?]$/u.test(item.question) ? item.question : `${item.question}。`
+  const summary = el('summary', '', el('span', 'case-id', number), `，${question}`,
+    el('span', 'case-meta', `类别，${item.categoryName}。质检${checkVerdict}。`))
   const citations = item.citations.length > 0
     ? el('ul', 'citations', ...item.citations.map(({ id, text }) => el('li', '',
-      el('span', 'case-id', id), el('blockquote', '', text ?? '知识库中没有这段出处。'))))
+      el('span', 'case-id', citationLabel(id)), el('blockquote', '', text ?? '知识库中没有这段出处。'))))
     : el('p', '', '没给出处。')
   const checkReasons = item.check.reasons.length > 0
     ? el('ul', '', ...item.check.reasons.map(({ name, detail }) => el('li', '', el('strong', '', name), `。${detail}`)))
@@ -58,11 +65,11 @@ function caseDetails(item) {
   const agreement = `判定${item.verdictAgrees ? '一致' : '不一致'}，原因${item.reasonDifferences.length ? '不一致' : '一致'}。`
 
   return el('details', 'card case', summary, el('div', 'case-body',
-    el('h3', '', '机器人回答'), el('p', 'answer', item.answer),
+    el('h3', '', `${number}，机器人回答`), el('p', 'answer', item.answer),
     el('p', 'muted', item.handoff ? '已转人工。' : '未转人工。'),
-    el('h3', '', '引用的知识库原文'), citations,
-    el('h3', '', `质检结果：${VERDICT_NAMES[item.check.verdict]}`), checkReasons,
-    el('h3', '', `独立标注：${VERDICT_NAMES[item.label.verdict]}`), el('p', '', `${labelReasons}。`),
+    el('h3', '', `${number}，引用的客服资料`), citations,
+    el('h3', '', `${number}，质检结果，${checkVerdict}`), checkReasons,
+    el('h3', '', `${number}，独立标注，${labelVerdict}`), el('p', '', `${labelReasons}。`),
     el('p', 'agreement', agreement)))
 }
 
@@ -72,30 +79,51 @@ function renderOverview(bundle) {
   const { naive, careful } = bundle.bots
   const { improved, regressed } = compareReports(naive.report, careful.report)
   const comparison = byId('comparison')
-  comparison.textContent = `从 naive 换到 careful：修好 ${improved} 题，退步 ${regressed} 题。`
+  const { total, pass: naivePass } = naive.report.summary
+  const { pass: carefulPass } = careful.report.summary
+  const regression = regressed ? `有 ${regressed} 题从通过变为不通过。` : '没有题从通过变为不通过。'
+  comparison.textContent = `同样的 ${total} 题，单段客服通过质检 ${naivePass} 题，双段客服通过 ${carefulPass} 题。` +
+    `逐题比较，有 ${improved} 题从不通过变为通过，${regression}`
   comparison.hidden = false
 
-  const agreements = entries.map(([bot]) => [bot, agreementView(bundle, bot)])
-  byId('agreement').replaceChildren(...agreements.map(([bot, view]) => agreementCard(bot, view)))
-  const matching = agreements.reduce((sum, [, { confusion }]) => sum + confusion.both_fail + confusion.both_pass, 0)
-  const answers = entries.reduce((sum, [, { report }]) => sum + report.summary.total, 0)
-  const note = byId('agreement-note')
-  note.append(el('p', '', `这组数据里，${answers} 个回答中有 ${matching} 个的通过判定一致。`))
-  for (const [bot, { reasonCases }] of agreements) {
-    if (reasonCases.length === 0) continue
-    note.append(el('p', '', `${bot} 有 ${reasonCases.length} 道题的判定理由有分歧。`),
-      el('ul', '', ...reasonCases.map(item => {
-        const explanation = bot === 'naive' && item.id === 'c26'
-          ? '双方都判这道题不通过。只有质检额外判了引用有误，因为引用写的是“商品须未安装”，没有逐字包含用例指定的证据句。'
-          : ''
-        return el('li', '', el('span', 'case-id', item.id), `，${item.question}`, explanation)
-      })))
-  }
-  note.hidden = false
+  const handoffs = handoffSummary(bundle)
+  const naiveHandoff = handoffs.naive ? `转了 ${handoffs.naive} 次` : '一次也没转'
+  byId('handoffs').textContent = `按这组题的要求，有 ${handoffs.required} 题该交给人工。` +
+    `单段客服${naiveHandoff}，双段客服转了 ${handoffs.careful} 次，漏了 ${handoffs.required - handoffs.careful} 次。`
+
+  renderAgreement(bundle, entries)
 
   const source = byId('source')
   source.append('数据来源：', bundle.source.repo, '，提交 ', el('code', '', bundle.source.commit), '。')
   source.hidden = false
+}
+
+function renderAgreement(bundle, entries) {
+  const agreements = entries.map(([bot]) => [bot, agreementView(bundle, bot)])
+  byId('agreement').replaceChildren(...agreements.map(([bot, view]) => agreementCard(bot, view)))
+  const bothPass = agreements.reduce((sum, [, { confusion }]) => sum + confusion.both_pass, 0)
+  const bothFail = agreements.reduce((sum, [, { confusion }]) => sum + confusion.both_fail, 0)
+  const answers = entries.reduce((sum, [, { report }]) => sum + report.summary.total, 0)
+  const reasonCases = agreements.flatMap(([bot, view]) => view.reasonCases.map(item => [bot, item]))
+  const note = byId('agreement-note')
+  note.append(
+    el('p', '', '另一名评判者单独对照客服资料检查每个回答，这叫独立标注。'),
+    el('p', '', `${answers} 个回答里，两边都判通过的有 ${bothPass} 个，都判不通过的有 ${bothFail} 个。`),
+  )
+  const differentVerdicts = answers - bothPass - bothFail
+  if (differentVerdicts > 0) {
+    note.append(el('p', '', `两边判定不同的有 ${differentVerdicts} 个。`))
+  }
+  for (const [bot, item] of reasonCases) {
+    const question = `${BOT_NAMES[bot]}的${caseLabel(item.id)}`
+    const only = reasonCases.length === 1 ? '只有' : ''
+    const explanation = bot === 'naive' && item.id === 'c26' && item.check.verdict === 'fail' &&
+      item.verdictAgrees && item.reasonDifferences.join() === 'BAD_CITATION'
+      ? '两边都判不通过，给的理由却不同。客服漏说了洗衣机装好后不能无理由退货，只有自动质检还认为引用的原文不合要求。'
+      : '两边给的不通过理由有分歧。'
+    note.append(el('p', '', `${only}${question}，${explanation}`))
+  }
+  note.hidden = false
 }
 
 function renderCases(bundle) {
@@ -104,16 +132,16 @@ function renderCases(bundle) {
   const category = categorySelect.value
   const disagreementsOnly = disagreements.checked
   const cases = filterCases(bundle, { bot, verdict, category, disagreementsOnly })
-  const filters = [bot, VERDICT_NAMES[verdict] ?? '全部判定', CATEGORY_NAMES[category] ?? '全部类别']
-  if (disagreementsOnly) filters.push('只看不一致')
+  const filters = [BOT_NAMES[bot], VERDICT_NAMES[verdict] ?? '全部判定', CATEGORY_NAMES[category] ?? '全部类别']
+  if (disagreementsOnly) filters.push(disagreementsLabel)
   renderedCases = new Map(cases.map(item => {
     const details = caseDetails(item)
     details.open = renderedCases.get(item.id)?.open ?? false
     return [item.id, details]
   }))
   byId('cases').replaceChildren(...renderedCases.values())
-  const count = `${filters.join('，')}：找到 ${cases.length} 道题。`
-  resultCount.textContent = cases.length ? count : `${count}没有符合筛选条件的题目。`
+  const count = cases.length ? `找到 ${cases.length} 道题。` : '没有符合筛选条件的题目。'
+  resultCount.textContent = `${filters.join('，')}。${count}`
 }
 
 async function start() {

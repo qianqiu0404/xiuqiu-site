@@ -164,8 +164,12 @@
     const docsEntry = link("#/docs", "scenario-title", TEXT.docsLink);
     docsEntry.dataset.docsLink = "";
     const totals = realOverview.totals;
+    const [first, second] = view.rounds;
+    const intro = "AI 助手会查订单、账目和事件记录，需要时也会查买卖报价。它用查到的记录说明原因，不能下单或改账。" +
+      `两轮模拟评测各做了 ${first.regraded.runs} 次诊断。按同一套规则，第一轮通过 ${first.regraded.passed} 次，第二轮通过 ${second.regraded.passed} 次。` +
+      `复核第二轮的解释时，仍有 ${second.review.runsWithIssues} 次被标出问题。`;
     return [
-      heading("诊断评测回放"),
+      heading("订单为什么没成交？", el("p", "", intro)),
       el("div", "real-entry", entry, el("p", "muted",
         `${totals.cases} 道题、${totals.runs} 次诊断，其中 ${totals.flagged} ${TEXT.realFlagged}`)),
       el("div", "real-entry", docsEntry, el("p", "muted",
@@ -248,7 +252,7 @@
       if (h.covers) title.append(badge(TEXT.docsCovers, "ok"));
       const result = el("pre", "raw", p.text);
       result.dataset.hitText = h.n;
-      const toggle = resultToggle(result, "hit-text-" + h.n, "原文");
+      const toggle = resultToggle(result, "hit-text-" + h.n, `第 ${h.n} 条检索结果的原文`);
       toggle.dataset.hitToggle = h.n;
       const item = el("li", "step", title, el("code", "", p.location), el("div", "", toggle), result);
       item.dataset.hit = h.n;
@@ -290,6 +294,8 @@
     const { source, totals, check } = view;
     const { counts } = source;
     const list = (items) => el("ol", "real-list", ...items.map((text) => el("li", "", text)));
+    const trials = docsTable(["题目", "第 1 次诊断", "第 2 次诊断", "第 3 次诊断"], view.cases.map(realCaseRow));
+    trials.className = "real-cases";
     return [
       breadcrumbs(), heading("实战案例", el("p", "", TEXT.realIntro)),
       panel("数据来源", facts([
@@ -304,7 +310,7 @@
       el("p", "", `按旧规则，${totals.passed} 次通过。其中 ${totals.flagged} 次引用了本次没查到的事件编号。`),
       facts([["模型", view.model], ["思考强度", view.effort], ["评分版本", view.graderVersion], [TEXT.cost, totals.cost]], "real-score-facts usage"),
       el("p", "context-note", TEXT.realCaveat)),
-      panel("题目与试验", el("table", "real-cases", el("tbody", "", ...view.cases.map(realCaseRow)))),
+      panel("题目与试验", trials),
       panel("评分没有发现的问题", list(TEXT.realFindings), el("p", "source-note muted", TEXT.realSource)),
     ];
   }
@@ -349,6 +355,7 @@
       if (expected.noCitable) card.append(el("p", "muted", "这道题没有事件可以引用"));
     }
     if (answer) {
+      if (view.answerReview) card.append(el("p", "context-note", view.answerReview));
       card.append(el("p", "conclusion", answer.conclusion),
         el("p", "muted confidence", "置信度 ", el("strong", "", answer.confidenceLabel)));
       if (answer.notFound.length) {
@@ -423,7 +430,7 @@
   function stepItem(step) {
     const result = el("pre", "raw", step.content);
     result.dataset.stepResult = step.n;
-    const toggle = resultToggle(result, "step-result-" + step.n, "结果");
+    const toggle = resultToggle(result, "step-result-" + step.n, `第 ${step.n} 步“${step.toolLabel}”的结果`);
     toggle.dataset.stepToggle = step.n;
     const title = el("h3", "step-heading", `第 ${step.n} 步 · ${step.toolLabel}`, el("code", "", step.tool));
     if (step.isError) title.append(badge("工具出错", "block"));
@@ -469,13 +476,12 @@
     const meta = view.meta;
     const crumbs = breadcrumbs(view.scenario);
     const switcher = siblingNav(view.siblings, caseID);
-    const title = heading(view.title, el("p", "question", view.question));
     const nodes = [crumbs];
     if (view.unseen) {
       crumbs.append(el("span", "separator", "/"), link("#/real", "", "实战案例"), el("span", "separator", "/"), el("span", "", caseID));
-      nodes.push(switcher, title);
+      nodes.push(switcher, heading(view.title));
     } else {
-      nodes.push(title, switcher);
+      nodes.push(heading(view.title, el("p", "question", view.question)), switcher);
     }
     nodes.push(verdictPanel(view), checksPanel(view.checks));
     if (view.unseen?.note) {
