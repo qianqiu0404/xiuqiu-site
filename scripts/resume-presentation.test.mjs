@@ -562,10 +562,10 @@ async function openCatalogDialog(t, id) {
 
 for (const [id, href, ...currentFacts] of [
   ['support-answer-check', '/answer-check-demo/index.html', '40 道虚构题，两个规则客服分别通过 10 题和 23 题'],
-  ['support-memory', '/memory-demo/index.html', '67 项源码测试'],
-  ['agent-watch', '/watch-demo/index.html', '88 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
-  ['support-actions', '/actions-demo/index.html', '67 项源码测试，网页回放 13 个场景'],
-  ['kb-retrieval-eval', '/retrieval-demo/index.html', '50 项源码测试', '6 篇文章、40 道原题和 8 道留出题、18 种基础设置'],
+  ['support-memory', '/memory-demo/index.html', '71 项源码测试'],
+  ['agent-watch', '/watch-demo/index.html', '91 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
+  ['support-actions', '/actions-demo/index.html', '72 项源码测试，网页回放 13 个场景'],
+  ['kb-retrieval-eval', '/retrieval-demo/index.html', '56 项源码测试', '6 篇文章、40 道原题和 8 道留出题、18 种基础设置'],
   ['support-journey', '/journey-demo/index.html', '9 个离线场景'],
 ]) {
   test(`personal project dialog links to the bundled demo and public repository: ${id}`, async t => {
@@ -683,10 +683,10 @@ test('actions bundle is identical to the pinned supportactions demo export', () 
 
 test('retrieval bundle matches the pinned kbeval export and expanded evaluation', () => {
   const { source, ...data } = retrievalBundle
-  assert.deepEqual(source, { repo: 'kb-retrieval-eval', commit: '5663c42' })
+  assert.deepEqual(source, { repo: 'kb-retrieval-eval', commit: '023bb30' })
   // Digest of the public chunk text from export and the data from eval --expand at that revision.
   assert.equal(createHash('sha256').update(JSON.stringify(data)).digest('hex'),
-    '3cc340d44c8f09da68ab334e83a0d42b868c03a331628e7c3035a83dd14533b3')
+    'b7fbf294b89cdeeb280226ba66986dde8e694e9f132a9f8451f95413f9c2fd9e')
 })
 
 test('journey bundle preserves the pinned export and supplies its retrieved policy passages', () => {
