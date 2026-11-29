@@ -2264,6 +2264,8 @@ test('answer-check shows the recorded local real-model run and lets the reader b
   assert.deepEqual([real.first_summary.pass, real.report.summary.pass, real.heldout_summary.pass, real.heldout_summary.total,
     agreed(real.agree), agreed(real.judged_agree)], [7, 28, 12, 12, 34, 38])
   assert.equal(real.answers.length, answerCheckBundle.cases.length)
+  const card = records.find(record => record.id === 'support-answer-check').intro
+  assert.ok(card.includes(`${real.first_summary.total} 题通过从 ${real.first_summary.pass} 题升到 ${real.report.summary.pass} 题`), card)
   assert.deepEqual(real.answers.map(answer => answer.case_id), answerCheckBundle.cases.map(item => item.id))
 
   const byId = await mountDemo(t, answerCheckDir, answerCheckBundle)
@@ -2877,4 +2879,11 @@ test('knowledge map remains a private project with only a fictional public illus
   assert.match(notes.wildheart, /私有项目/)
   assert.doesNotMatch(notes.wildheart, /<a\b|download|kuangye-heart|localhost|file:\/\//i)
   for (const html of Object.values(notes)) assert.doesNotMatch(html, /<script\b|\son\w+\s*=|javascript:|file:\/\/|\/Volumes\/|\/Users\//i)
+})
+
+test('journey catalog card states the same scenario count as the exported demo', () => {
+  const { scenarios } = readBundle(journeyDir)
+  const numerals = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十']
+  const intro = records.find(record => record.id === 'support-journey').intro
+  assert.ok(intro.startsWith(`用${numerals[scenarios.length]}个虚构场景`), intro)
 })
