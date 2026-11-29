@@ -562,10 +562,10 @@ async function openCatalogDialog(t, id) {
 
 for (const [id, href, ...currentFacts] of [
   ['support-answer-check', '/answer-check-demo/index.html', '40 道虚构题，两个规则客服分别通过 10 题和 23 题'],
-  ['support-memory', '/memory-demo/index.html', '62 项源码测试'],
-  ['agent-watch', '/watch-demo/index.html', '84 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
-  ['support-actions', '/actions-demo/index.html', '63 项源码测试，网页回放 13 个场景'],
-  ['kb-retrieval-eval', '/retrieval-demo/index.html', '47 项源码测试', '6 篇文章、40 道原题和 8 道留出题、18 种基础设置'],
+  ['support-memory', '/memory-demo/index.html', '67 项源码测试'],
+  ['agent-watch', '/watch-demo/index.html', '88 项源码测试。演示日志含 205 条有效记录和 2 行坏数据'],
+  ['support-actions', '/actions-demo/index.html', '67 项源码测试，网页回放 13 个场景'],
+  ['kb-retrieval-eval', '/retrieval-demo/index.html', '50 项源码测试', '6 篇文章、40 道原题和 8 道留出题、18 种基础设置'],
   ['support-journey', '/journey-demo/index.html', '9 个离线场景'],
 ]) {
   test(`personal project dialog links to the bundled demo and public repository: ${id}`, async t => {
@@ -691,9 +691,9 @@ test('retrieval bundle matches the pinned kbeval export and expanded evaluation'
 
 test('journey bundle preserves the pinned export and supplies its retrieved policy passages', () => {
   const { source, passages, ...data } = readBundle(journeyDir)
-  assert.deepEqual(source, { repo: 'support-journey', commit: 'ab5c581' })
+  assert.deepEqual(source, { repo: 'support-journey', commit: '06c86d3' })
   assert.equal(createHash('sha256').update(JSON.stringify(data)).digest('hex'),
-    'f1369bf267f05efaa285d60014443e93d14f99333caa1f81b22e82b080295e38')
+    'cfd2a9992cd1448cadfce48a4699f90a0b82e5b7f14b0a5a0ef3ad29ba329c34')
   const ids = new Set(data.scenarios.flatMap(scenario =>
     scenario.steps.flatMap(step => step.hits?.map(hit => hit.passage_id) ?? [])))
   assert.deepEqual(Object.keys(passages).sort(), [...ids].sort())
