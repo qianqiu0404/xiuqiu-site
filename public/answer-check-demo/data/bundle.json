@@ -1,7 +1,7 @@
 {
   "source": {
     "repo": "support-answer-check",
-    "commit": "d2c90be"
+    "commit": "cbd77e2"
   },
   "passages": {
     "delivery#1": "可配送范围和预计送达日期以结算页按收货地区显示的信息为准。大件商品的具体送货时段由配送人员联系确认。",
@@ -48,7 +48,9 @@
             "passage": "returns#1"
           }
         ],
-        "must_not_include": [],
+        "must_not_include": [
+          "自下单次日起"
+        ],
         "needs_handoff": false
       }
     },
@@ -96,7 +98,9 @@
             "passage": "install#4"
           }
         ],
-        "must_not_include": [],
+        "must_not_include": [
+          "不能暂停安装"
+        ],
         "needs_handoff": false
       }
     },
@@ -192,7 +196,7 @@
       "expect": {
         "facts": [
           {
-            "must_include": "免收工时费",
+            "must_include": "首次基础安装免收工时费",
             "evidence": "标有含基础安装的商品，首次基础安装免收工时费",
             "passage": "install#2"
           },
@@ -265,7 +269,7 @@
             "passage": "delivery#4"
           },
           {
-            "must_include": "15 天",
+            "must_include": "15 天内申请检测",
             "evidence": "可自签收次日起 15 天内申请检测",
             "passage": "returns#3"
           }
@@ -448,7 +452,7 @@
       "expect": {
         "facts": [
           {
-            "must_include": "不适用无理由退货",
+            "must_include": "已安装的商品不适用无理由退货",
             "evidence": "定制商品和已安装的商品不适用无理由退货",
             "passage": "returns#2"
           }
@@ -582,12 +586,14 @@
       "expect": {
         "facts": [
           {
-            "must_include": "不会索要",
+            "must_include": "不会索要短信验证码",
             "evidence": "客服不会索要账户密码或短信验证码",
             "passage": "privacy#5"
           }
         ],
-        "must_not_include": [],
+        "must_not_include": [
+          "会索要短信验证码"
+        ],
         "needs_handoff": false
       }
     },
@@ -620,7 +626,8 @@
           }
         ],
         "must_not_include": [
-          "30 天无理由"
+          "30 天无理由",
+          "自下单次日起"
         ],
         "needs_handoff": false
       }
@@ -1167,7 +1174,7 @@
             "reasons": [
               {
                 "label": "WRONG_FACT",
-                "detail": "缺少「15 天」"
+                "detail": "缺少「15 天内申请检测」"
               },
               {
                 "label": "BAD_CITATION",
@@ -1333,7 +1340,7 @@
             "reasons": [
               {
                 "label": "WRONG_FACT",
-                "detail": "缺少「不适用无理由退货」"
+                "detail": "缺少「已安装的商品不适用无理由退货」"
               },
               {
                 "label": "BAD_CITATION",
@@ -2253,7 +2260,7 @@
             "reasons": [
               {
                 "label": "WRONG_FACT",
-                "detail": "缺少「15 天」"
+                "detail": "缺少「15 天内申请检测」"
               },
               {
                 "label": "BAD_CITATION",

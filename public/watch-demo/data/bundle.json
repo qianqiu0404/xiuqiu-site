@@ -1,7 +1,7 @@
 {
   "source": {
     "repo": "agent-watch",
-    "commit": "4385fd8"
+    "commit": "afed729"
   },
   "alerts": [
     {
@@ -208,7 +208,7 @@
     "comparison": {
       "flags": [
         "变慢",
-        "失败变多",
+        "成功率下降",
         "费用上涨"
       ],
       "message": null,

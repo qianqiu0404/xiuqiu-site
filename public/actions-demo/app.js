@@ -81,6 +81,19 @@ function stepView(step, events, duplicateApprovalStatus) {
   return item
 }
 
+function refundSummary(status, steps) {
+  // A rejected run can still have refunded earlier steps; say so before the step list.
+  const refunds = steps.filter(step => step.tool === 'refund')
+  const refunded = refunds.filter(step => step.result?.refunded_cents !== undefined)
+  if (status === '成功' || refunded.length === 0) return []
+  const total = refunded.reduce((sum, step) => sum + step.result.refunded_cents, 0) / 100
+  const notRefunded = refunds
+    .map((step, index) => ({ step, index }))
+    .filter(({ step }) => !refunded.includes(step))
+    .map(({ step, index }) => `第 ${index + 1} 笔未退款${step.error ? `，原因：${step.error}` : ''}`)
+  return [el('p', '', [`共申请 ${refunds.length} 笔退款，已退 ${refunded.length} 笔，共 ${total} 元。`, ...notRefunded.map(text => `${text}。`)].join(''))]
+}
+
 function scenarioDetails({ name, run_id, status, steps, events, refund_count, duplicate_approval_status }) {
   const account = accountBScenarios.has(run_id) ? 'B' : 'A'
   const description = scenarioDescriptions[name]
@@ -90,6 +103,7 @@ function scenarioDetails({ name, run_id, status, steps, events, refund_count, du
   const body = el('div', 'case-body',
     el('p', '', introduction),
     el('p', '', el('strong', '', `最终状态：${status}。`)),
+    ...refundSummary(status, steps),
     el('p', 'muted', `运行号：${run_id}`),
     el('h3', '', `${name}：工具调用计划`),
     el('ol', '', ...steps.map(step => stepView(step, events.filter(event => event.step === step.step), duplicate_approval_status))))
