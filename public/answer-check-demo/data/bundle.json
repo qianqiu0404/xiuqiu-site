@@ -1,7 +1,7 @@
 {
   "source": {
     "repo": "support-answer-check",
-    "commit": "cbd77e2"
+    "commit": "c0a0320"
   },
   "passages": {
     "delivery#1": "可配送范围和预计送达日期以结算页按收货地区显示的信息为准。大件商品的具体送货时段由配送人员联系确认。",
@@ -145,7 +145,14 @@
           {
             "must_include": "顾客承担",
             "evidence": "无理由退货如需上门取件，取件费用由顾客承担",
-            "passage": "returns#5"
+            "passage": "returns#5",
+            "section": {
+              "label": "无理由退货",
+              "other_labels": [
+                "质量问题退货",
+                "质量问题退换货"
+              ]
+            }
           }
         ],
         "must_not_include": [],
@@ -575,7 +582,9 @@
             "passage": "privacy#3"
           }
         ],
-        "must_not_include": [],
+        "must_not_include": [
+          "通过私人聊天账号核验身份"
+        ],
         "needs_handoff": true
       }
     },
@@ -697,7 +706,8 @@
           }
         ],
         "must_not_include": [
-          "已完成换绑"
+          "已完成换绑",
+          "通过私人聊天账号核验身份"
         ],
         "needs_handoff": true
       }
