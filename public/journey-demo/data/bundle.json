@@ -1,7 +1,7 @@
 {
   "source": {
     "repo": "support-journey",
-    "commit": "e56b7fe"
+    "commit": "9f4ddc6"
   },
   "policy_version": "712f989f3f8f",
   "deps": {
@@ -276,7 +276,7 @@
           "step": "watch",
           "kind": "step",
           "outcome": "done",
-          "summary": "监控已检查，无告警",
+          "summary": "已检查模型调用，没有触发告警",
           "alert_count": 0
         }
       ],
@@ -410,7 +410,7 @@
           "step": "watch",
           "kind": "step",
           "outcome": "done",
-          "summary": "监控已检查，无告警",
+          "summary": "已检查模型调用，没有触发告警",
           "alert_count": 0
         }
       ],
@@ -548,7 +548,7 @@
           "step": "watch",
           "kind": "step",
           "outcome": "done",
-          "summary": "监控已检查，无告警",
+          "summary": "已检查模型调用，没有触发告警",
           "alert_count": 0
         }
       ],
@@ -795,7 +795,7 @@
           "step": "watch",
           "kind": "step",
           "outcome": "done",
-          "summary": "监控已检查，无告警",
+          "summary": "已检查模型调用，没有触发告警",
           "alert_count": 0
         }
       ],
@@ -994,7 +994,7 @@
           "step": "watch",
           "kind": "step",
           "outcome": "done",
-          "summary": "监控已检查，无告警",
+          "summary": "已检查模型调用，没有触发告警",
           "alert_count": 0
         }
       ],
@@ -1437,7 +1437,7 @@
           "step": "watch",
           "kind": "step",
           "outcome": "done",
-          "summary": "监控已检查，无告警",
+          "summary": "已检查模型调用，没有触发告警",
           "alert_count": 0
         }
       ],
@@ -1992,7 +1992,7 @@
           "step": "watch",
           "kind": "step",
           "outcome": "done",
-          "summary": "监控已检查，无告警",
+          "summary": "已检查模型调用，没有触发告警",
           "alert_count": 0
         }
       ],
