@@ -2,7 +2,7 @@ import {
   agreementView, caseLabel, CATEGORY_NAMES, citationLabel, compareReports, filterCases, handoffSummary, LABEL_NAMES, VERDICT_NAMES,
 } from './model.js'
 
-const BOT_NAMES = { naive: '单段客服', careful: '双段客服' }
+const BOT_NAMES = { naive: '单段客服', careful: '双段客服', 'qwen-local': '本地开源模型（真实）' }
 
 const byId = id => document.getElementById(id)
 const botSelect = byId('bot')
@@ -126,6 +126,33 @@ function renderAgreement(bundle, entries) {
   note.hidden = false
 }
 
+function agreedCount({ confusion }) {
+  return confusion.both_fail + confusion.both_pass
+}
+
+function renderRealModel(bundle) {
+  const real = bundle.real_model
+  if (!real) return
+  const final = real.report.summary
+  const first = real.first_summary
+  const held = real.heldout_summary
+  byId('real-model').replaceChildren(
+    el('p', '', `用本机运行的开源模型 ${real.model} 回答同样的 ${final.total} 题，回答已录下，这里只是回放。`),
+    el('p', '', `第一次只通过 ${first.pass} 题：${first.by_reason.BAD_CITATION} 题把提示词里的示例格式照抄，引用编号写错；` +
+      `${first.by_reason.NEEDLESS_HANDOFF} 题本能直接回答却转了人工。问题出在提示词，不在模型。`),
+    el('p', '', `改了提示词之后通过 ${final.pass} 题。另外 ${held.total} 道没参与调整的题只跑了一次，通过 ${held.pass} 题。`),
+    el('p', '', `和独立标注比，只用规则时结论一致 ${agreedCount(real.agree)} 条。让模型只判按意思才能判断的三类后，` +
+      `一致 ${agreedCount(real.judged_agree)} 条。判定模型和回答模型是同一个，所以模型判定只是第二意见。`),
+    el('p', '', '在下面“逐题看”的机器人选项里选“本地开源模型（真实）”，可以逐题看它的原始回答和质检结果。'),
+  )
+  byId('real-model-section').hidden = false
+  botSelect.add(new Option(BOT_NAMES['qwen-local'], 'qwen-local'))
+}
+
+function withRealModel(bundle) {
+  return bundle.real_model ? { ...bundle, bots: { ...bundle.bots, 'qwen-local': bundle.real_model } } : bundle
+}
+
 function renderCases(bundle) {
   const bot = botSelect.value
   const verdict = verdictSelect.value
@@ -154,8 +181,10 @@ async function start() {
       categorySelect.add(new Option(name, value))
     }
     renderOverview(bundle)
-    renderCases(bundle)
-    byId('filters').addEventListener('change', () => renderCases(bundle))
+    renderRealModel(bundle)
+    const caseBundle = withRealModel(bundle)
+    renderCases(caseBundle)
+    byId('filters').addEventListener('change', () => renderCases(caseBundle))
     byId('filter-controls').disabled = false
   } catch {
     resultCount.textContent = '演示数据加载失败。请刷新页面重试。'

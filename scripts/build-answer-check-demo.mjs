@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
 function readJsonl(path) {
@@ -52,6 +52,21 @@ const bundle = {
     labels: readJsonl(join(data, 'labels', `${bot}.jsonl`)),
     agree: readReport(`agree-${bot}`),
   }])),
+}
+
+// The recorded local real-model run (support-answer-check README, "真实模型试跑"); replayed, never called here.
+const realAnswers = join(data, 'answers', 'qwen-local.jsonl')
+if (existsSync(realAnswers)) {
+  bundle.real_model = {
+    model: 'Qwen3.6-35B-A3B',
+    answers: readJsonl(realAnswers),
+    report: readReport('qwen-local'),
+    labels: readJsonl(join(data, 'labels', 'qwen-local.jsonl')),
+    agree: readReport('agree-qwen-local'),
+    first_summary: readReport('qwen-local-first-prompt').summary,
+    heldout_summary: readReport('heldout-qwen-local').summary,
+    judged_agree: readReport('agree-judged-qwen-local'),
+  }
 }
 
 const output = new URL('../public/answer-check-demo/data/', import.meta.url)
