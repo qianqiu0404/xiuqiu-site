@@ -353,7 +353,7 @@
   {
     "id": "support-answer-check",
     "title": "客服回答质检 / support-answer-check",
-    "intro": "检查客服回答的事实、引用、转人工、承诺和隐私，并用独立标注核对判定。",
+    "intro": "检查客服回答的事实、引用、转人工、承诺和隐私；接上本机开源模型实测，改提示词后 40 题通过从 7 题升到 28 题。",
     "category": "product",
     "label": "工具与产品",
     "status": "离线验证 · 静态演示",
@@ -423,7 +423,7 @@
   {
     "id": "support-journey",
     "title": "客服全流程 / support-journey",
-    "intro": "用八个虚构场景串起客服记忆、政策检索、回答质检、业务办理和调用监控。",
+    "intro": "用九个虚构场景串起客服记忆、政策检索、回答质检、业务办理和调用监控。",
     "category": "product",
     "label": "工具与产品",
     "status": "离线验证 · 静态演示",
