@@ -281,12 +281,12 @@
   {
     "id": "studio",
     "title": "Qiu Studio / 代码短视频工作室",
-    "intro": "把分镜、字幕、声音与渲染整理成可以持续修改的竖屏视频工程。",
+    "intro": "用 Claude Code 搭的竖屏短视频生产线，已发布 122 条，累计播放约 507 万。",
     "category": "creative",
     "label": "影像与交互",
-    "status": "已有成片与可编辑工程",
+    "status": "已发布 · 真实播放数据",
     "history": false,
-    "tech": "Remotion · 脚本 · 9:16 视频",
+    "tech": "Remotion · SVG 动画 · 合成配乐 · 9:16",
     "kind": "personal",
     "kindLabel": "个人作品"
   },
